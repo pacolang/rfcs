@@ -8,7 +8,7 @@
 
 ## Summary
 
-A trait names a set of functions, constants and associated types. A type satisfies a trait implicitly, by having members with matching signatures. A trait with type parameters, or with no required method, is satisfied by a qualified block, `methods T: Trait<Args> { ... }`. Generic code states what it needs with bounds (`T: Ord + Copy`, or a `where` clause), is type-checked once against those bounds, and is checked again at each instantiation, with an error at the call site when a concrete type does not satisfy them. Operators and indexing resolve to a fixed set of operator traits, so a user type gets `+` or `m[i, j]` by providing the matching method. Calls through bounds are dispatched statically.
+A trait names a set of functions, constants and associated types. A type satisfies a trait implicitly, by having members with matching signatures. A trait with type parameters, or with no required method, is satisfied by a qualified block, `methods T: Trait<Args> { ... }`. Generic code states what it needs with bounds (`T: Ord + Copy`, or a `where` clause), is type-checked once against those bounds, and is checked again at each instantiation, with an error at the call site when a concrete type does not satisfy them. Operators and indexing resolve to a fixed set of operator traits, so a user type gets `+` or `m[i, j]` by providing the matching method. Calls through bounds are dispatched statically. A trait object, `dyn Trait` behind `&`, `&mut`, `Box`, `Rc` or `Arc`, is dispatched through a table.
 
 ## Motivation
 
@@ -170,6 +170,19 @@ Indexing takes one subscript or several. `a[i]` resolves through `Index<i64>`, `
 
 The primitive types satisfy the relevant traits natively: `1 + 2` and `a == b` work because the compiler knows the primitives' behavior, not because a library defines methods on them.
 
+### Trait objects
+
+When the concrete type is known only at run time, code names the trait itself, behind a pointer:
+
+```paco
+let mut shapes: Vec<Box<dyn Shape>> = Vec::new();
+shapes.push(Box::new(Rect { w: 2, h: 4 }));
+shapes.push(Box::new(Square { side: 2 }));
+for s in &shapes { total += s.area() }
+```
+
+A pointer to a concrete type becomes a pointer to a trait object wherever one is expected. `dyn` in the type is the visible sign of the cost: a second word that points to a table of methods, and an indirect call.
+
 ## Reference-level explanation
 
 ### Trait declarations
@@ -255,6 +268,18 @@ A default method is available on every satisfying type that does not define a me
 
 Generic items are instantiated per set of concrete type arguments. A call through a bound compiles to a direct call to the concrete type's method in each instance, with no table or runtime lookup.
 
+### Trait objects
+
+1. `&dyn Trait`, `&mut dyn Trait`, `Box<dyn Trait>`, `Rc<dyn Trait>` and `Arc<dyn Trait>` are types. `dyn Trait` anywhere else is an error, because its size is not known.
+2. `&T`, `&mut T`, `Box<T>`, `Rc<T>` and `Arc<T>` coerce to the matching trait object at every place where a type is expected, when `T` is a concrete type that satisfies `Trait`. This is the only implicit conversion in the language.
+3. A trait can be used as `dyn` when a table can hold each of its methods: a `&self` or `&mut self` receiver, no type parameters, and no `Self` outside the receiver. A trait with type parameters of its own cannot.
+4. A `&mut self` method is called through `&mut dyn Trait` or a `mut` binding of a `Box<dyn Trait>`, never through `Rc` or `Arc`, which share their value.
+5. `&Box<dyn Trait>` coerces to `&dyn Trait` and `&mut Box<dyn Trait>` to `&mut dyn Trait`. Cloning an `Rc<dyn Trait>` or `Arc<dyn Trait>` copies the pointer. An operation that needs the hidden value itself is an error: `Box::new` and `into_inner` with `T = dyn Trait`, reading or assigning `*b`, cloning the box, and passing or returning `dyn Trait` by value.
+6. An owned trait object forgets the type it holds, so the coercion checks what later code cannot. The type holds no borrow, and for `Box<dyn Trait>` and `Arc<dyn Trait>` it may cross into another task ([RFC 0001](0001-ownership-and-borrowing.md)). `Box<dyn Trait>` and `Arc<dyn Trait>` may therefore always cross into a task, and `Rc<dyn Trait>` never does. When the type is a parameter of a generic function, each call is checked.
+7. `&dyn Trait` and `&mut dyn Trait` put no condition on the concrete type and never cross into a task, not even one that a scope joins. An `Arc<dyn Trait>` is shared instead.
+8. A `Box<T>` is one pointer to the value, with no header. A trait object is two words: the data pointer and the table. For `Rc` and `Arc` the first word is the counted block, as in `Rc<T>`.
+9. The table starts with three slots, before the methods: `drop_in_place: fn(*mut u8)`, `size: i64` and `align: i64`.
+
 ### Operator resolution
 
 A binary operator `a op b` is the call `a.method(b)` of the corresponding trait. The operands follow the method's parameters: the left operand is borrowed for a `&self` receiver; the right operand is moved when the parameter is `Self` by value and the type is not `Copy`, and borrowed when it is `&Self`. `a < b` and the other ordering operators evaluate `a.cmp(b)` against `0`. `!=` is the negation of `eq`. A unary `-a` is `a.neg()`.
@@ -285,6 +310,8 @@ The type of an index expression depends on trait resolution, so the checker must
 
 **Counting methods added by any module in scope.** It would let an extension block satisfy a trait, but the same type would then satisfy a trait in one module and not in another, and two modules could disagree about which method it means. A block in the module of the type or of the trait has one answer everywhere.
 
+**Marking what a trait object may hide in its type** (`Box<dyn Trait + Send>` and a lifetime, as in Rust). It lets one program own objects that borrow or that stay in one task. It also puts two more facts into every signature that names an object, usually to say the same thing. In Paco the pointer decides: `Box` and `Arc` hold what may cross into a task, `Rc` holds what may not, and only `&dyn` may hide a borrow.
+
 **Matching by method name only.** Simpler, but a same-named method with different types would satisfy the trait and fail later. Matching the full signature, including the receiver kind, keeps satisfaction precise.
 
 **Checking generic bodies only after substitution.** This needs no bounds at all, but errors appear inside library code for each bad instantiation. Checking the body against its bounds once gives errors at the definition, and checking instantiations gives errors at the call site.
@@ -305,8 +332,9 @@ Go interfaces are satisfied structurally, without a declaration, and checked sta
 
 ## Future possibilities
 
-- Trait objects (`dyn Trait`) for dynamic dispatch, with the cost of a table lookup visible in the type.
+- Trait objects of traits with type parameters, and of more than one trait (`dyn A + B`).
 
 ## Changes
 
 - 2026-12-30, [pacolang/paco#274](https://github.com/pacolang/paco/issues/274): traits with type parameters and marker traits are satisfied by a qualified block; only methods from the type's own module count; adds `IndexMut`, associated type bindings in bounds and the table of traits a reference satisfies.
+- 2026-12-30, [pacolang/paco#272](https://github.com/pacolang/paco/issues/272): adds trait objects, borrowed (`&dyn Trait`, `&mut dyn Trait`) and owned (`Box<dyn Trait>`, `Rc<dyn Trait>`, `Arc<dyn Trait>`).
