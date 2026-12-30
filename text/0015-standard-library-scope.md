@@ -47,8 +47,10 @@ struct LogRow {
 
 let mut df = DataFrame<LogRow>::new();
 df.push(LogRow { timestamp: 1_000, level: "INFO", message: "started" });
-let ts: &[]i64 = df.column(.timestamp);
+let ts: Vec<i64> = LogRow::timestamp(&df);
 ```
+
+The derive generates one function per field, on the row type. It copies the column out, because a data frame keeps its rows together.
 
 ## Reference-level explanation
 
@@ -104,3 +106,7 @@ None.
 ## Future possibilities
 
 A `MatMul` operator trait with an `@` infix operator, following PEP 465, could be added if usage shows the ergonomic gain is worth the grammar change. It would be an operator hook like `Mul`, not compiler knowledge of any type.
+
+## Changes
+
+- 2026-12-30, [pacolang/paco#479](https://github.com/pacolang/paco/issues/479): the example reads a column through the function that the derive generates, not through a `.field` argument, which the grammar doesn't have.

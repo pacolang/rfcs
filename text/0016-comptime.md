@@ -126,6 +126,8 @@ Adding a syntax-level mechanism requires a new RFC based on concrete cases `comp
 
 **Attribute syntax.** An attribute is `#[name]` or `#[name(arg, ...)]`, placed before an item, a struct or enum member, a trait member, or a function in an `extern` block. Arguments are literals, paths, identifiers, or nested attributes. Attributes defined by the language include `#[test]`, `#[derive(...)]`, `#[repr(C)]` and `#[allow(...)]`. `@` appears only in patterns, as `name @ pattern`.
 
+**`#[allow(name, ...)]`.** It takes the names of lints, and silences their warnings inside the item it is on: a function, a method, a `struct`, an `enum`, a `trait`, or a `methods` or `extern` block. The specification lists the lints. An error cannot be silenced, a name that is not a lint is an error, and a name that silences nothing is a warning of its own, `unused_allow`, so an old `#[allow]` does not hide the next warning.
+
 ## Drawbacks
 
 The compiler must contain an evaluator for the subset of Paco that `comptime` accepts, and that evaluator must agree with compiled code. Any divergence is a bug that value agreement forbids, and it needs dedicated testing.
@@ -159,3 +161,7 @@ None.
 A structured `assert_eq` that reports field-by-field differences using compile-time reflection could close part of the gap left by the absence of source-capturing assertion macros.
 
 A syntax-level mechanism could be proposed in a new RFC if practical cases accumulate that `comptime` cannot cover.
+
+## Changes
+
+- 2026-12-30, [pacolang/paco#310](https://github.com/pacolang/paco/issues/310): says where `#[allow]` goes and what it takes.

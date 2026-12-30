@@ -97,11 +97,12 @@ struct Rect {
 
 ### `unsafe`
 
-`unsafe { ... }` is an expression block. Inside it, exactly three additional operations are legal:
+`unsafe { ... }` is an expression block. Inside it, exactly four additional operations are legal:
 
 1. dereferencing a raw pointer;
 2. calling an `unsafe fn`;
-3. calling a foreign function.
+3. calling a foreign function;
+4. reading a field of a union.
 
 Nothing else changes. `unsafe` does not disable the borrow checker, does not allow use after move, and does not relax exhaustiveness checking.
 
@@ -134,7 +135,15 @@ Without an attribute, Paco makes no promise about a struct's field order or padd
 
 A `#[repr(C)]` struct may contain numeric primitives, `bool`, raw pointers, C function pointers, fixed-size arrays `[T; N]` and other `#[repr(C)]` structs. It may appear in `extern "C"` signatures by value and behind a pointer, following the platform C calling convention. A struct without `#[repr(C)]`, or a type with no C equivalent (`string`, `Vec`, `Rc`, enums with data), in an `extern` signature is a compile error.
 
-`size_of<T>()` and `align_of<T>()` return the size and alignment of any sized type, for allocation and copy sizes passed to C.
+`#[repr(align(N))]` on a struct or enum raises its alignment to `N`, a power of two between 1 and 4096 written as a literal, and rounds its size up to a multiple of it. It never lowers an alignment. Every place that holds the value honours it: locals, parameters, `Box`, `Rc`, `Arc`, `Vec`, `[]T`, cells and closure environments. GPU uniform blocks, vector loads and cache lines need it.
+
+`#[repr(packed)]` on a struct gives every field, and the struct, alignment 1, with the fields in declaration order, as file formats and wire protocols need. Both combine with `C`. `packed` contradicts `align(N)`, on the struct itself and on a type one of its fields holds, and is a compile error with it. A packed struct has no `drop` method, for the reason a `#[repr(C)]` one has none.
+
+A field of a packed struct can be read and assigned by value, which compiles to an unaligned access. Borrowing one whose type has an alignment above 1 is a compile error, whichever way the program does it: `&h.len`, a method that takes `&self`, a `for` over `&h.items`, a pattern. The program copies the field into a local. Rust reached the same rule after years of a warning, because a borrow says nothing about where it came from.
+
+`#[repr(C)] union Name { a: u32, b: f32 }` binds a C union, which many C libraries have in their interfaces. Every field is at offset 0. The fields may be what a `#[repr(C)]` struct may hold, so no field owns anything, and a union has no type parameters, methods or derives. A literal names one field, writing a field is safe, and reading one is unsafe, because the compiler cannot know which was written. All fields share one place for the borrow checker. A union is `Copy`, cannot be matched on, and `union` is a word only where a declaration may start. For a value that is one of several things in Paco itself, `enum` is the answer.
+
+`size_of<T>()` and `align_of<T>()` return the size and alignment of any sized type, for allocation and copy sizes passed to C, and `offset_of<T>(field)` where the struct `T` keeps `field`. The three are prelude functions that return `i64`, are known at compile time and may appear in a `const`. The argument of `offset_of` is the bare name of a field, so no function may take that name.
 
 ### Interop boundary
 
@@ -142,7 +151,21 @@ The C ABI is Paco's only interop boundary. Paco does not interoperate with Pytho
 
 ### Safety claim
 
-With FFI, a Paco program can crash with a memory error. The language's claim is "memory safe outside `unsafe`": code that contains no `unsafe` block, and calls only safe functions, cannot violate memory safety. Searching for `unsafe` bounds the code that can.
+With FFI, a Paco program can crash with a memory error. The language's claim is "memory safe outside `unsafe`": code that contains no `unsafe` block, and calls only safe functions, cannot violate memory safety. Searching for `unsafe` bounds the code that can, and `ffi` names the dependencies to search.
+
+### Dependencies
+
+A dependency may contain `extern` or `unsafe` only when the project lists it in the `ffi` field of its `paco.mod` ([RFC 0014](0014-packages.md)):
+
+```toml
+module = "app"
+ffi = ["example.com/team/fastlib"]
+
+[dependencies]
+"example.com/team/fastlib" = "v1.2.0"
+```
+
+Importing a module with either token from a dependency that is not listed is a compile error, whether the import is direct or goes through another module. Only the list of the project being built counts, so a dependency cannot grant trust to another one. The project's own modules and the standard library are not restricted. An entry is a statement of trust, not a sandbox: a listed dependency has every privilege of the program.
 
 ### Blocking
 
@@ -164,6 +187,8 @@ Having no interop boundary other than C means libraries that exist only in anoth
 
 **`extern`, `unsafe` and raw pointers (chosen).** The unsafe surface is explicit, local and searchable. The ceremony at the boundary is what keeps unsafe regions small and pushes code toward safe wrappers.
 
+**Letting any dependency use `unsafe`.** Packages have no registry and no review step, so a project would only find out by searching the source of every dependency, again after each version change. The list puts that decision in the one file the project owns.
+
 **Interop with other language runtimes** (for example Python) would give direct access to their libraries, at the cost of a second runtime, memory model and threading model inside Paco programs. Paco keeps the C ABI as the single boundary and builds the libraries above it in Paco.
 
 ## Prior art
@@ -178,3 +203,9 @@ Rust's `unsafe` blocks, `extern` blocks, raw pointers, `#[repr(C)]` and `#[link]
 ## Future possibilities
 
 Compiling Paco itself to GPU device code (PTX, SPIR-V), rather than only calling existing kernels through the C ABI, would let kernels be written in Paco. It needs a second code generation target, an address-space-aware memory model and a device launch mechanism, and would be the subject of its own RFC.
+
+## Changes
+
+- 2026-12-30, [pacolang/paco#279](https://github.com/pacolang/paco/issues/279): adds `#[repr(align(N))]`, `#[repr(packed)]` and `offset_of`, and makes the three layout functions part of the prelude.
+- 2026-12-30, [pacolang/paco#296](https://github.com/pacolang/paco/issues/296): adds `union`, and reading one of its fields to the operations that need `unsafe`.
+- 2026-12-30, [pacolang/paco#367](https://github.com/pacolang/paco/issues/367): a dependency needs an entry in the project's `ffi` list to contain `extern` or `unsafe`.
