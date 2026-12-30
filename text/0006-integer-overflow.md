@@ -64,6 +64,10 @@ The explicit methods are defined on every integer type and have the same result 
 - `checked_op(b) -> Option<T>`: `Some(result)`, or `None` if the operation overflows.
 - `overflowing_op(b) -> (T, bool)`: the wrapped result, and `true` if it overflowed.
 
+`op` is `add`, `sub`, `mul`, `div`, `rem`, `neg`, `shl` or `shr`. `neg` takes no argument. It overflows for the minimum of a signed type and for every unsigned value but zero.
+
+`shl` and `shr` take an amount of any integer type. They overflow when the amount is negative or not less than the width of `T`; the wrapped result then shifts by the low bits of the amount, `amount & (width - 1)`. There is no `saturating_shl` or `saturating_shr`, because what is out of range is the amount and not the result.
+
 ### Why wrapping is the release default
 
 Counter-based pseudorandom number generators need wrapping arithmetic to work. Philox and Threefry, which JAX and PyTorch use for reproducible randomness, are built on integer multiplication and addition that is expected to wrap. Under saturating arithmetic they do not just produce weaker output; they collapse toward a fixed point. The same holds for hash functions and for PCG, xorshift, and linear congruential generators.
@@ -103,3 +107,7 @@ None.
 ## Future possibilities
 
 None.
+
+## Changes
+
+- 2026-12-30, [pacolang/paco#476](https://github.com/pacolang/paco/issues/476): lists the operations and defines `neg`, `shl` and `shr`.

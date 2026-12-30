@@ -127,13 +127,15 @@ Only a value the code owns can be moved: a local, a field of one, or a temporary
 
 `Cell<T>` requires `T: Copy` and gives and takes whole values with `get`, `set` and `replace`. `RefCell<T>`, `Mutex<T>` and `RwLock<T>` lend their value to a closure, `read<R>(&self, f: fn(&T) -> R) -> R` and `update<R>(&self, f: fn(&mut T) -> R) -> R`, and swap it with `set` and `replace`. The closure is the whole extent of the access, so there is no guard type, and nothing borrowed from the value may leave it. A `RefCell` allows `read` inside `read` and panics on any other overlap. The access is given back when the closure returns and when it panics. `set` and `replace` hold it only for the swap, so the old value is dropped after it is free again.
 
+A `Mutex` gives one access at a time. An `RwLock` lets any number of `read` calls run together, and a waiting writer goes before the readers that arrive after it. A task that has to wait is suspended and its worker runs other tasks, so blocking inside the closure is allowed. A panic inside `update` may leave the value half-changed, so it poisons the `Mutex` or `RwLock`: `read`, `update` and `replace` then panic, `set` stores a whole new value and clears the poison, and `is_poisoned` reports it. Using a lock inside its own closure waits forever, and the compiler does not detect it.
+
 The `T` of a cell holds no borrow and no `fn`, since a later `set` could store one that lives for less time than the cell; a `move fn` is allowed.
 
 **Crossing into a task.** Whether a value may be handed to another task is a property of its type that the compiler computes, with no trait to write. `Rc`, `Cell`, `RefCell`, `fn` values, `dyn` borrows, generators and raw pointers stay in one task, and so does every type that contains one. The check runs wherever a value passes into or out of a task: `spawn` arguments, captures, channel elements and task results. A type parameter is judged by the type each call gives it. A struct that wraps a raw pointer is marked `#[task_safe]`, which is the author's promise about the resource behind it.
 
 **Closures.** `|x| body` has the type `fn(A) -> R`. It captures each local by borrow, in the weakest mode its body needs, so it may change a `mut` local, it never allocates, and it cannot leave the block that wrote it. `move |x| body`, and the name of a function used as a value, have the type `move fn(A) -> R`: the closure owns what it captured in one counted heap block, it cannot change it, and the value may be returned, stored, cloned and handed to another task. `move fn` converts to `fn`, never the reverse. A `fn` value may change what it captured, so calling one needs exclusive access; a `move fn` is called through any borrow.
 
-**Drop.** A value that owns something is dropped exactly once: when its binding leaves scope (in reverse declaration order, including on `return`, `break`, `continue` and `?`), when an assignment overwrites the place holding it, or, for a temporary, at the end of the statement that created it. A moved-out binding is not dropped, including when the move happened on only some paths. A type's `drop` method runs before its fields are dropped, and fields drop in declaration order. A panic does not run drops.
+**Drop.** A value that owns something is dropped exactly once: when its binding leaves scope (in reverse declaration order, including on `return`, `break`, `continue` and `?`), when an assignment overwrites the place holding it, or, for a temporary, at the end of the statement that created it. A moved-out binding is not dropped, including when the move happened on only some paths. A type's `drop` method runs before its fields are dropped, and fields drop in declaration order. A panic unwinds its task and runs the drops of every value the task still owns ([RFC 0017](0017-tasks-and-channels.md)).
 
 ## Drawbacks
 
@@ -166,3 +168,4 @@ None.
 ## Changes
 
 - 2026-12-30: [pacolang/paco#307](https://github.com/pacolang/paco/issues/307). `Rc` and `Arc` lend the shared value and the cells lend theirs to a closure, where both used to copy it.
+- 2026-12-30: [pacolang/paco#275](https://github.com/pacolang/paco/issues/275). Says how `Mutex` and `RwLock` wait, that `RwLock` readers run together, and that a panic inside `update` poisons the cell. Corrects the text on drops, which said that a panic does not run them.
