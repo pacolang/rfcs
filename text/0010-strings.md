@@ -8,7 +8,7 @@
 
 ## Summary
 
-Paco has two string types: `string`, an owned, immutable, UTF-8 primitive, and `StringBuf`, a standard-library type for building a string incrementally. Strings have no range indexing (`s[n..m]`) and no byte indexing (`s[n]`). Substrings come from `s.get(range)`, which returns `Option<&string>`; raw bytes come from `s.as_bytes()`; characters come from `s.chars()`.
+Paco has two string types: `string`, an owned, immutable, UTF-8 primitive, and `StringBuf`, a standard-library type for building a string incrementally. Strings have no range indexing (`s[n..m]`) and no byte indexing (`s[n]`). Substrings come from `s.get(range)`, which returns `Option<&string>`, a view that copies nothing; raw bytes come from `s.as_bytes()`; characters come from `s.chars()`.
 
 ## Motivation
 
@@ -40,11 +40,20 @@ match s.get(0..3) {
 let bad = s.get(0..4);          // None: byte 4 falls inside 'é'
 ```
 
-For raw bytes, convert to `[]byte` first. Byte slices carry no encoding promise, so ordinary slicing ([RFC 0009](0009-arrays-and-slices.md)) applies:
+`trim`, `split` and `lines` give views too. A view lives no longer than the string it is part of, and `.clone()` makes a `string` of it:
 
 ```paco
-let raw: []byte = s.as_bytes();
-let head: &[]byte = &raw[0..3];
+for field in line.split(&",") {
+    print(field.trim());                    // nothing is copied
+}
+let fields = line.split(&",").collect<Vec<&string>>();
+let name: string = fields[0].clone();       // the copy is written
+```
+
+Raw bytes are a view as well. Byte slices carry no encoding promise, so ordinary slicing ([RFC 0009](0009-arrays-and-slices.md)) applies:
+
+```paco
+let head: &[]byte = &s.as_bytes()[0..3];
 ```
 
 To walk a string, iterate by character or by byte:
@@ -61,14 +70,22 @@ let third: Option<byte> = s.bytes().nth(2);
 
 `string` is a primitive type. It owns its buffer, is not `Copy`, and is guaranteed to hold valid UTF-8. `==` on strings compares contents. There is no type named `String`.
 
+A `&string` is the address of the first byte and the length in bytes, 16 bytes on a 64-bit target. It may cover a whole `string`, a part of one or a literal, and code that takes a `&string` can't tell which. It is a borrow like any other: the string can't be moved, assigned or dropped while a view of it is used. A `&mut string` is the address of the `string` itself, since it may replace the whole value.
+
+`+`, `==`, `!=` and the orderings accept a `string` or a `&string` on either side. `+` always makes a new `string`. No other place turns a `&string` into a `string` without `.clone()`.
+
 `StringBuf` is a standard-library type in the prelude ([RFC 0013](0013-prelude.md)). `push_str` and `push(c)` append in amortized constant time, and `to_string()` copies the result into a `string`.
 
 String methods:
 
 | Method | Returns | Behavior |
 |---|---|---|
-| `s.get(range)` | `Option<&string>` | `None` when either end of the range falls inside a multi-byte character. Never panics. |
-| `s.as_bytes()` | `[]byte` | Copies the bytes into a new buffer. |
+| `s.get(range)` | `Option<&string>` | `None` when either end of the range is outside the string or inside a multi-byte character, or when the range runs backwards. Never panics. |
+| `s.trim()`, `s.trim_start()`, `s.trim_end()` | `&string` | The text without ASCII whitespace at the ends. |
+| `s.split(&sep)` | iterator of `&string` | The parts between the occurrences of `sep`, empty ones included. An empty `sep` gives the whole text once. The iterator borrows `s` and `sep`. |
+| `s.lines()` | iterator of `&string` | The lines without their `\n` or `\r\n`. A final line ending starts no new line. |
+| `s.as_bytes()` | `&[]byte` | A view of the bytes. |
+| `s.to_bytes()` | `[]byte` | Copies the bytes into a new buffer. |
 | `s.chars()` | iterator of `char` | Yields Unicode code points. |
 | `s.bytes()` | iterator of `byte` | Yields raw bytes. `s.bytes().nth(n)` gives `Option<byte>`. |
 
@@ -105,3 +122,4 @@ A dedicated diagnostic that recognizes `s[n..m]` on a string and suggests the ma
 ## Changes
 
 - 2026-12-30, [pacolang/paco#310](https://github.com/pacolang/paco/issues/310): writes the lint's name as `#[allow]` takes it.
+- 2026-12-30, [pacolang/paco#311](https://github.com/pacolang/paco/issues/311): defines `&string` as a view of 16 bytes and what operators accept; adds `trim`, `split`, `lines` and `to_bytes`; `as_bytes` gives a view instead of a copy.
