@@ -164,6 +164,8 @@ struct Vec2 {
 let v = v1 + v2;   // Vec2::add(&v1, v2)
 ```
 
+`value(args)` on a value that is not a function is `value.call(args)`. The method takes any parameters and any receiver; the trait `Call` describes the one with the form `call(&self)`, so `F: Call` enables `f()`. The value is not of a function type and cannot be passed where an `fn` is expected.
+
 A bound on an operator trait enables the operator in generic code: `fn sum<T: Add + Copy>(a: T, b: T) -> T { a + b }` works for `i64` and for `Vec2`.
 
 Indexing takes one subscript or several. `a[i]` resolves through `Index<i64>`, `m[i, j]` through `Index<(i64, i64)>`, and `t[i, j, k]` through `Index<(i64, i64, i64)>`.
@@ -341,3 +343,4 @@ Go interfaces are satisfied structurally, without a declaration, and checked sta
 - 2026-12-30, [pacolang/paco#272](https://github.com/pacolang/paco/issues/272): adds trait objects, borrowed (`&dyn Trait`, `&mut dyn Trait`) and owned (`Box<dyn Trait>`, `Rc<dyn Trait>`, `Arc<dyn Trait>`).
 - 2026-12-30, [pacolang/paco#388](https://github.com/pacolang/paco/issues/388): a tuple satisfies `Eq` and `Hash` when its elements do.
 - 2026-12-30, [pacolang/paco#392](https://github.com/pacolang/paco/issues/392): a tuple satisfies `Clone` when its elements do.
+- 2026-12-30, [pacolang/paco#477](https://github.com/pacolang/paco/issues/477): says what calling a value that is not a function does, and that its `call` method takes any parameters.

@@ -8,7 +8,7 @@
 
 ## Summary
 
-Paco has no `async`/`await` and no function coloring. `spawn` starts a lightweight task, scheduled M:N over a pool of OS threads, with a stack that grows on demand. A blocking operation suspends the task transparently. Tasks communicate over channels, which move ownership of the values sent, so tasks cannot race on shared mutable state. A panic inside a task ends only that task: `join()` on its handle returns `Result<T, TaskPanic>`. For purely local sequences, `iter fn` with `yield` provides a synchronous generator that never touches the scheduler.
+Paco has no `async`/`await` and no function coloring. `spawn` starts a lightweight task, scheduled M:N over a pool of OS threads, with its own fixed-size stack. A blocking operation suspends the task transparently. Tasks communicate over channels, which move ownership of the values sent, so tasks cannot race on shared mutable state. A panic inside a task ends only that task: `join()` on its handle returns `Result<T, TaskPanic>`. For purely local sequences, `iter fn` with `yield` provides a synchronous generator that never touches the scheduler.
 
 ## Motivation
 
@@ -63,13 +63,13 @@ scope(|s| {
 });
 ```
 
-`select` waits on several channel operations at once and runs the arm of the first one ready. A `timeout` arm bounds the wait, and a `default` arm makes the `select` non-blocking:
+`select` waits on several channel operations at once and runs the arm of one that is ready. A `timeout` arm bounds the wait, and a `default` arm makes the `select` non-blocking:
 
 ```paco
 // `Duration` lives in stdlib::time; the file imports it with `use stdlib::time`.
 select {
     v = rx1.recv() => handle(v),
-    v = rx2.recv() => handle(v),
+    r = tx2.send(item) => log(r),
     timeout(time::Duration::seconds(1)) => print("took too long"),
 }
 
@@ -108,7 +108,9 @@ An `iter fn` runs no concurrency and does not involve the scheduler. It makes on
 
 `spawn` is an expression: `spawn <call>` or `spawn { ... }`. It schedules the task and evaluates to a handle. `handle.join()` suspends the caller until the task finishes and returns `Result<T, TaskPanic>`, where `T` is the task's result type. It takes the handle, so a task is joined once.
 
-Tasks are scheduled M:N over a pool of worker OS threads. A task's stack starts at a few kilobytes and grows on demand, so thousands of tasks are normal.
+Tasks are scheduled M:N over a pool of worker OS threads. Each task has its own stack of a fixed size: 1 MiB of address space by default, followed by a guard page. The system commits its pages as the task touches them, so an idle task takes a few kilobytes and thousands of tasks are normal. The stack never grows or moves, because a growable stack has to be moved and borrows point into it. `PACO_TASK_STACK=<bytes>` sets the size for the process.
+
+Overflowing a task's stack ends the process with a message that names the size and the variable. It is not a panic: no drop runs and `join()` does not return. `main` runs on the process's main thread and has the stack the system gives it.
 
 Blocking operations (I/O, channel send and receive, sleep) are suspension points. The runtime parks the task and wakes it through the platform's event poller (epoll, kqueue or IOCP) when the operation can proceed. No syntax marks a suspension point, and the type of a function does not depend on whether it suspends.
 
@@ -139,13 +141,20 @@ A non-`Arc` value sent over a channel is moved, so the borrow checker's ordinary
 
 ### `select`
 
-`select { arms }` is an expression. An arm is one of:
+`select { arms }` is an expression, and the types of its arms must agree. An arm is one of:
 
-- `name = expr => handler`: `expr` is a channel operation such as `rx.recv()`; its result is bound to `name` in `handler`.
-- `expr => handler`: a plain arm, used for `timeout(duration)`.
-- `default => handler`: runs immediately when no other arm is ready.
+- `name = rx.recv() => handler`: `name` is the `Result<T, RecvError>` that `recv` gives.
+- `name = tx.send(value) => handler`: `name` is the `Result<(), SendError>` that `send` gives.
+- `timeout(duration) => handler`: runs when no channel was ready for that long.
+- `default => handler`: runs at once when no channel is ready.
 
-The channel operations in the arms are not executed one after another. `select` registers all of them with the scheduler, suspends the task until one is ready, and runs that arm's handler. With a `default` arm it does not suspend.
+`name = ` may be left out. A `select` has at least one arm and at most one `timeout`, which does not go together with `default`.
+
+The channel operations are not executed one after another. `select` registers all of them with the scheduler, suspends the task until one is ready, and runs that arm. With a `default` arm it does not suspend.
+
+A `recv` arm is ready when its channel holds a value, or is closed and empty; a `send` arm when its channel has room, or is closed. The handler gets the `Result` because a closed channel makes the arm ready too. When several arms are ready, one is picked at random with equal probability: always taking the first would let a busy channel starve the others. An arm that is ready when the `select` notices that its time is over wins over `timeout`, so a zero duration tries the channels once.
+
+The channels and values of all arms are evaluated once, from top to bottom, before the wait. A variable offered by a `send` arm moves only if that arm runs: the other arms still have it, and a `select` in a loop can offer it again. For the borrow checker the arms are branches, and until one is chosen the offered variable and the channels are borrowed. Any other value expression is computed before the wait, and its value is dropped if the arm does not run.
 
 ### Generators
 
@@ -159,7 +168,7 @@ The compiler picks the type from the body. `Generator<T>` yields values, or borr
 
 ## Drawbacks
 
-The language owns a large runtime: an M:N scheduler, growable stacks and a platform-specific event poller. It is the most complex component of the runtime, and every concurrent program depends on its correctness.
+The language owns a large runtime: an M:N scheduler, task stacks and a platform-specific event poller. It is the most complex component of the runtime, and every concurrent program depends on its correctness.
 
 Transparent suspension also hides where a task may yield. A reader cannot tell from a call site whether the call suspends.
 
@@ -167,7 +176,7 @@ Transparent suspension also hides where a task may yield. A reader cannot tell f
 
 **OS threads only.** Concurrency maps directly onto what the operating system provides and needs almost no runtime. It does not scale to large numbers of concurrent tasks because of fixed stack sizes and kernel context switches.
 
-**Explicit `async`/`await`.** The compiler turns async functions into state machines, which needs a much smaller runtime and no growable stacks. It splits functions into two kinds, forces the marker up every caller, and duplicates APIs across the boundary.
+**Explicit `async`/`await`.** The compiler turns async functions into state machines, which needs a much smaller runtime and no stack per task. It splits functions into two kinds, forces the marker up every caller, and duplicates APIs across the boundary.
 
 **Implicit M:N tasks (chosen).** Tasks scale like the async model with a single kind of function. Ownership provides race safety, the task boundary contains panics, and `iter fn` covers the local case without the scheduler. The cost sits in the runtime rather than in the language surface.
 
@@ -193,3 +202,5 @@ Scheduler tuning such as work stealing and worker-pool sizing is not observable 
 
 - 2026-12-30, [pacolang/paco#309](https://github.com/pacolang/paco/issues/309): a generator makes one allocation, sized to what it keeps, and one that lends its own state is a `LendingGenerator<T>`.
 - 2026-12-30, [pacolang/paco#277](https://github.com/pacolang/paco/issues/277): `scope`, limits, deadlines and cancellation; the program waits for its tasks; `join` takes the handle; a channel holds at least one value.
+- 2026-12-30, [pacolang/paco#298](https://github.com/pacolang/paco/issues/298): `select` picks at random among the arms that are ready instead of the first, an arm binds the `Result` of its operation, and `send` arms and their ownership are described.
+- 2026-12-30, [pacolang/paco#276](https://github.com/pacolang/paco/issues/276): a task's stack has a fixed size that `PACO_TASK_STACK` sets, where it was said to grow on demand, and overflowing it ends the process.

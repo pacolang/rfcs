@@ -44,6 +44,7 @@ The complete prelude:
 | Ownership escape hatches | `Box`, `Rc`, `Arc`, `Cell`, `RefCell`, `Mutex`, `RwLock` |
 | Concurrency | `channel`, `Sender`, `Receiver`, `scope`, `Scope`, `ScopedHandle`, `spawn_blocking`, `TaskPanic` |
 | Free functions | `print`, `panic` |
+| Layout of a type | `size_of`, `align_of`, `offset_of` ([RFC 0018](0018-ffi-and-unsafe.md)) |
 
 Names deliberately left out:
 
@@ -92,3 +93,4 @@ As the standard library grows, new names may be proposed for the prelude. Each i
 - 2026-12-30, [pacolang/paco#381](https://github.com/pacolang/paco/issues/381): adds `Default`, which `#[derive(Default)]` names.
 - 2026-12-30, [pacolang/paco#163](https://github.com/pacolang/paco/issues/163): adds `FromIter`, which `Iter::collect` builds a collection through.
 - 2026-12-30, [pacolang/paco#277](https://github.com/pacolang/paco/issues/277): adds `scope`, `Scope` and `ScopedHandle`.
+- 2026-12-30, [pacolang/paco#279](https://github.com/pacolang/paco/issues/279): adds `size_of`, `align_of` and `offset_of`, which only the compiler can answer.

@@ -23,9 +23,14 @@ An array has a fixed length that is part of its type. It is written as a list of
 ```paco
 let rgb: [i64; 3] = [255, 128, 0];
 let zeros: [f32; 64] = [0.0; 64];   // 64 elements, all 0.0
+let identity: [[f32; 2]; 2] = [[1.0, 0.0], [0.0, 1.0]];
 ```
 
-An array allocates nothing on its own. An array whose elements are all `Copy` is itself `Copy`.
+An array allocates nothing on its own. An array whose elements are all `Copy` is itself `Copy`. A function can be generic over the length:
+
+```paco
+fn first<const N: i64>(a: &[i64; N]) -> i64 { a[0] }
+```
 
 `[]T` is an owned buffer whose length is fixed once it is created. It owns its elements, frees them when it drops, and moves like any other owning value. It has no spare capacity and cannot grow:
 
@@ -38,7 +43,7 @@ pub struct Linear {
 }
 ```
 
-A function that only needs to read or write elements takes a borrowed view, `&[]T` or `&mut []T`:
+A function that only needs to read or write elements takes a borrowed view, `&[]T` or `&mut []T`. Where one is expected, a borrow of an array is accepted: `sum(&[1.0, 2.0])`.
 
 ```paco
 fn sum(xs: &[]f32) -> f32 {
@@ -71,8 +76,8 @@ When the sequence needs to grow, use `Vec<T>` ([RFC 0011](0011-collections.md)).
 The type forms are:
 
 ```ebnf
-ArrayType = "[" Type ";" IntegerLiteral "]" ;   (* [i64; 64] *)
-SliceType = "[" "]" Type ;                      (* []f32 *)
+ArrayType = "[" Type ";" ConstExpr "]" ;   (* [i64; 64]   [T; N * 2] *)
+SliceType = "[" "]" Type ;                 (* []f32 *)
 ```
 
 A view is a `SliceType` under a `BorrowType`: `&[]T`, `&mut []T`, or with an explicit lifetime, `&'a []T`. There is no separate view type. The borrow rules of [RFC 0001](0001-ownership-and-borrowing.md) apply to views unchanged: any number of `&[]T` or exactly one `&mut []T` at a time.
@@ -80,11 +85,17 @@ A view is a `SliceType` under a `BorrowType`: `&[]T`, `&mut []T`, or with an exp
 The literal forms are:
 
 ```ebnf
-SliceExpr = "[" [ ExprList ] "]"      (* [1, 2, 3]   [] *)
+ArrayExpr = "[" [ ExprList ] "]"      (* [1, 2, 3]   [] *)
           | "[" Expr ";" Expr "]" ;   (* [0; 64] *)
 ```
 
-`[e; n]` fills `n` elements with the value `e`. For an array type, `n` must be known at compile time, because it is part of the type.
+Both literals are arrays. `[e; n]` evaluates `e` once, also when `n` is 0, and copies it into `n` elements, so the type of `e` must be `Copy`. `[]` needs an expected type.
+
+A length is an integer literal, a `const` of the module, a const generic parameter, or arithmetic over them. A negative length, `Dyn` and an array over 2 GiB are errors.
+
+`[T; N]` is `N` values of `T` side by side with no header: its size is `N * size_of<T>()` and its alignment that of `T`, so in a `#[repr(C)]` struct ([RFC 0018](0018-ffi-and-unsafe.md)) it is C's `T name[N]`. C passes no array by value, and a function that crosses to C cannot take or return one. An array satisfies `Clone`, `Eq`, `Ord`, `Hash` and `Display` when `T` does.
+
+`&[T; N]` coerces to `&[]T` and `&mut [T; N]` to `&mut []T`. No coercion makes an owned `[]T` from an array, because that would allocate. A constant index outside `0..N` is an error at compile time; any other index is checked at run time, as on a slice. `len()` is the constant `N`.
 
 Slicing a range yields a view: `&buf[a..b]` has type `&[]T`, and `&mut buf[a..b]` has type `&mut []T`.
 
@@ -117,3 +128,7 @@ None.
 ## Future possibilities
 
 None.
+
+## Changes
+
+- 2026-12-30, [pacolang/paco#278](https://github.com/pacolang/paco/issues/278): the length of an array may be a `const`, a const generic parameter or arithmetic over them; fixes the layout, the coercion to a view, the rule for `[e; n]` and what a constant index out of range does.
