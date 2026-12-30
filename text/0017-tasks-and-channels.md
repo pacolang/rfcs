@@ -8,7 +8,7 @@
 
 ## Summary
 
-Paco has no `async`/`await` and no function coloring. `spawn` starts a lightweight task, scheduled M:N over a pool of OS threads, with a stack that grows on demand. A blocking operation suspends the task transparently. Tasks communicate over channels, which move ownership of the values sent, so tasks cannot race on shared mutable state. A panic inside a task ends only that task: `join()` on its handle returns `Result<T, TaskPanic>`. For purely local sequences, `iter fn` with `yield` provides a synchronous generator that never touches the scheduler.
+Paco has no `async`/`await` and no function coloring. `spawn` starts a lightweight task, scheduled M:N over a pool of OS threads, with its own fixed-size stack. A blocking operation suspends the task transparently. Tasks communicate over channels, which move ownership of the values sent, so tasks cannot race on shared mutable state. A panic inside a task ends only that task: `join()` on its handle returns `Result<T, TaskPanic>`. For purely local sequences, `iter fn` with `yield` provides a synchronous generator that never touches the scheduler.
 
 ## Motivation
 
@@ -99,7 +99,9 @@ An `iter fn` runs no concurrency, allocates nothing, and does not involve the sc
 
 `spawn` is an expression: `spawn <call>` or `spawn { ... }`. It schedules the task and evaluates to a handle. `handle.join()` suspends the caller until the task finishes and returns `Result<T, TaskPanic>`, where `T` is the task's result type.
 
-Tasks are scheduled M:N over a pool of worker OS threads. A task's stack starts at a few kilobytes and grows on demand, so thousands of tasks are normal.
+Tasks are scheduled M:N over a pool of worker OS threads. Each task has its own stack of a fixed size: 1 MiB of address space by default, followed by a guard page. The system commits its pages as the task touches them, so an idle task takes a few kilobytes and thousands of tasks are normal. The stack never grows or moves, because a growable stack has to be moved and borrows point into it. `PACO_TASK_STACK=<bytes>` sets the size for the process.
+
+Overflowing a task's stack ends the process with a message that names the size and the variable. It is not a panic: no drop runs and `join()` does not return. `main` runs on the process's main thread and has the stack the system gives it.
 
 Blocking operations (I/O, channel send and receive, sleep) are suspension points. The runtime parks the task and wakes it through the platform's event poller (epoll, kqueue or IOCP) when the operation can proceed. No syntax marks a suspension point, and the type of a function does not depend on whether it suspends.
 
@@ -135,7 +137,7 @@ An `iter fn` compiles to a synchronous state machine driven by the caller, with 
 
 ## Drawbacks
 
-The language owns a large runtime: an M:N scheduler, growable stacks and a platform-specific event poller. It is the most complex component of the runtime, and every concurrent program depends on its correctness.
+The language owns a large runtime: an M:N scheduler, task stacks and a platform-specific event poller. It is the most complex component of the runtime, and every concurrent program depends on its correctness.
 
 Transparent suspension also hides where a task may yield. A reader cannot tell from a call site whether the call suspends.
 
@@ -143,7 +145,7 @@ Transparent suspension also hides where a task may yield. A reader cannot tell f
 
 **OS threads only.** Concurrency maps directly onto what the operating system provides and needs almost no runtime. It does not scale to large numbers of concurrent tasks because of fixed stack sizes and kernel context switches.
 
-**Explicit `async`/`await`.** The compiler turns async functions into state machines, which needs a much smaller runtime and no growable stacks. It splits functions into two kinds, forces the marker up every caller, and duplicates APIs across the boundary.
+**Explicit `async`/`await`.** The compiler turns async functions into state machines, which needs a much smaller runtime and no stack per task. It splits functions into two kinds, forces the marker up every caller, and duplicates APIs across the boundary.
 
 **Implicit M:N tasks (chosen).** Tasks scale like the async model with a single kind of function. Ownership provides race safety, the task boundary contains panics, and `iter fn` covers the local case without the scheduler. The cost sits in the runtime rather than in the language surface.
 
@@ -162,3 +164,7 @@ None.
 Structured concurrency: scoped task groups on top of `spawn` and `join` that guarantee every child task finishes or is cancelled before the scope exits. It fits this model without new keywords.
 
 Scheduler tuning such as work stealing and worker-pool sizing is not observable from Paco source and can change without affecting the language.
+
+## Changes
+
+- 2026-12-30, [pacolang/paco#276](https://github.com/pacolang/paco/issues/276): a task's stack has a fixed size that `PACO_TASK_STACK` sets, where it was said to grow on demand, and overflowing it ends the process.
