@@ -72,6 +72,7 @@ If the running compiler is outside a module's range, the build stops before comp
 |---|---|---|
 | `module` | yes | This module's own path. |
 | `dependencies` | no | A table from module path to source: a tag string, or a table `{ path = "<dir>" }` for a local directory relative to this `paco.mod`. |
+| `ffi` | no | An array of keys of `dependencies`: the ones allowed to contain `extern` or `unsafe` ([RFC 0018](0018-ffi-and-unsafe.md)). An entry that is not such a key is malformed. |
 | `paco` | no | A comma-separated list of version constraints (`>=`, `<=`, `<`, and so on) that the running core compiler version must all satisfy. |
 
 A malformed `paco.mod` is a compile error, never a silent fallback.
@@ -121,3 +122,4 @@ A mirror or caching proxy could protect builds against an upstream repository di
 ## Changes
 
 - 2026-12-30, [pacolang/paco#455](https://github.com/pacolang/paco/issues/455): says what a pre-release suffix means in the tag of a dependency and in a `paco` range.
+- 2026-12-30, [pacolang/paco#367](https://github.com/pacolang/paco/issues/367): adds the `ffi` field, the dependencies a project trusts to run native code.

@@ -151,7 +151,21 @@ The C ABI is Paco's only interop boundary. Paco does not interoperate with Pytho
 
 ### Safety claim
 
-With FFI, a Paco program can crash with a memory error. The language's claim is "memory safe outside `unsafe`": code that contains no `unsafe` block, and calls only safe functions, cannot violate memory safety. Searching for `unsafe` bounds the code that can.
+With FFI, a Paco program can crash with a memory error. The language's claim is "memory safe outside `unsafe`": code that contains no `unsafe` block, and calls only safe functions, cannot violate memory safety. Searching for `unsafe` bounds the code that can, and `ffi` names the dependencies to search.
+
+### Dependencies
+
+A dependency may contain `extern` or `unsafe` only when the project lists it in the `ffi` field of its `paco.mod` ([RFC 0014](0014-packages.md)):
+
+```toml
+module = "app"
+ffi = ["example.com/team/fastlib"]
+
+[dependencies]
+"example.com/team/fastlib" = "v1.2.0"
+```
+
+Importing a module with either token from a dependency that is not listed is a compile error, whether the import is direct or goes through another module. Only the list of the project being built counts, so a dependency cannot grant trust to another one. The project's own modules and the standard library are not restricted. An entry is a statement of trust, not a sandbox: a listed dependency has every privilege of the program.
 
 ### Blocking
 
@@ -173,6 +187,8 @@ Having no interop boundary other than C means libraries that exist only in anoth
 
 **`extern`, `unsafe` and raw pointers (chosen).** The unsafe surface is explicit, local and searchable. The ceremony at the boundary is what keeps unsafe regions small and pushes code toward safe wrappers.
 
+**Letting any dependency use `unsafe`.** Packages have no registry and no review step, so a project would only find out by searching the source of every dependency, again after each version change. The list puts that decision in the one file the project owns.
+
 **Interop with other language runtimes** (for example Python) would give direct access to their libraries, at the cost of a second runtime, memory model and threading model inside Paco programs. Paco keeps the C ABI as the single boundary and builds the libraries above it in Paco.
 
 ## Prior art
@@ -193,3 +209,4 @@ Compiling Paco itself to GPU device code (PTX, SPIR-V), rather than only calling
 - 2026-12-30, [pacolang/paco#279](https://github.com/pacolang/paco/issues/279): adds `#[repr(align(N))]`, `#[repr(packed)]` and `offset_of`, and makes the three layout functions part of the prelude.
 - 2026-12-30, [pacolang/paco#296](https://github.com/pacolang/paco/issues/296): adds `union`, and reading one of its fields to the operations that need `unsafe`.
 - 2026-12-30, [pacolang/paco#308](https://github.com/pacolang/paco/issues/308): names the three calling conventions, and which structs and unions may cross by value.
+- 2026-12-30, [pacolang/paco#367](https://github.com/pacolang/paco/issues/367): a dependency needs an entry in the project's `ffi` list to contain `extern` or `unsafe`.
