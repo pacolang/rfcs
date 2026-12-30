@@ -228,6 +228,7 @@ A qualified block is written in the module of the type or of the trait. Two bloc
 - `string` satisfies `Eq`, `Ord`, `Clone` and `Display`.
 - `string` also satisfies `Add`.
 - Every integer type, `bool`, `char` and `string` satisfy `Hash`. Floats do not.
+- A tuple satisfies `Eq` when each of its elements does, and `Hash` when each of them does. Tuples compare element by element, left to right, stopping at the first difference.
 
 ### Reference types
 
@@ -271,7 +272,7 @@ Generic items are instantiated per set of concrete type arguments. A call throug
 ### Trait objects
 
 1. `&dyn Trait`, `&mut dyn Trait`, `Box<dyn Trait>`, `Rc<dyn Trait>` and `Arc<dyn Trait>` are types. `dyn Trait` anywhere else is an error, because its size is not known.
-2. `&T`, `&mut T`, `Box<T>`, `Rc<T>` and `Arc<T>` coerce to the matching trait object at every place where a type is expected, when `T` is a concrete type that satisfies `Trait`. This is the only implicit conversion in the language.
+2. `&T`, `&mut T`, `Box<T>`, `Rc<T>` and `Arc<T>` coerce to the matching trait object at every place where a type is expected, when `T` is a concrete type that satisfies `Trait`. A slice does not coerce, because a borrow of it carries its length, which a call through the table does not pass. This is the only implicit conversion in the language.
 3. A trait can be used as `dyn` when a table can hold each of its methods: a `&self` or `&mut self` receiver, no type parameters, and no `Self` outside the receiver. A trait with type parameters of its own cannot.
 4. A `&mut self` method is called through `&mut dyn Trait` or a `mut` binding of a `Box<dyn Trait>`, never through `Rc` or `Arc`, which share their value.
 5. `&Box<dyn Trait>` coerces to `&dyn Trait` and `&mut Box<dyn Trait>` to `&mut dyn Trait`. Cloning an `Rc<dyn Trait>` or `Arc<dyn Trait>` copies the pointer. An operation that needs the hidden value itself is an error: `Box::new` and `into_inner` with `T = dyn Trait`, reading or assigning `*b`, cloning the box, and passing or returning `dyn Trait` by value.
@@ -338,3 +339,4 @@ Go interfaces are satisfied structurally, without a declaration, and checked sta
 
 - 2026-12-30, [pacolang/paco#274](https://github.com/pacolang/paco/issues/274): traits with type parameters and marker traits are satisfied by a qualified block; only methods from the type's own module count; adds `IndexMut`, associated type bindings in bounds and the table of traits a reference satisfies.
 - 2026-12-30, [pacolang/paco#272](https://github.com/pacolang/paco/issues/272): adds trait objects, borrowed (`&dyn Trait`, `&mut dyn Trait`) and owned (`Box<dyn Trait>`, `Rc<dyn Trait>`, `Arc<dyn Trait>`).
+- 2026-12-30, [pacolang/paco#388](https://github.com/pacolang/paco/issues/388): a tuple satisfies `Eq` and `Hash` when its elements do.
