@@ -26,7 +26,7 @@ The runtime has two thread pools. The worker pool runs tasks; its size follows t
 
 ```paco
 // The task suspends; its worker thread runs other tasks meanwhile.
-let result = spawn_blocking(|| {
+let result = spawn_blocking(move || {
     unsafe { cblas_sgemm(/* ... */) }
 }).join()?;
 ```
@@ -43,7 +43,7 @@ For a call known to return quickly, such as `strlen`, the warning can be ignored
 
 ## Reference-level explanation
 
-`spawn_blocking` is an ordinary prelude function taking a closure ([RFC 0013](0013-prelude.md)). It schedules the closure on the blocking pool, suspends nothing by itself, and returns a handle. `handle.join()` suspends the caller as a normal blocking operation, so the worker thread is free while the closure runs.
+`spawn_blocking` is an ordinary prelude function taking a `move fn() -> T` ([RFC 0013](0013-prelude.md)), so the closure owns what it captures ([RFC 0001](0001-ownership-and-borrowing.md)). It schedules the closure on the blocking pool, suspends nothing by itself, and returns a handle. `handle.join()` suspends the caller as a normal blocking operation, so the worker thread is free while the closure runs.
 
 There is no blocking function type, no keyword marking a declaration as blocking, and no separate standard library for blocking code. A function that contains a blocking call has the same type as one that does not. This keeps the property [RFC 0017](0017-tasks-and-channels.md) relies on: one kind of function.
 

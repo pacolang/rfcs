@@ -71,7 +71,7 @@ fn longest<'a>(x: &'a string, y: &'a string) -> &'a string {
 }
 ```
 
-Structs, enum variants, tuples, collections and closures may hold borrows without annotations. The compiler rejects any way such a value could outlive what it borrows from:
+Structs, enum variants, tuples and collections may hold borrows without annotations, and a closure borrows what it captures. The compiler rejects any way such a value could outlive what it borrows from:
 
 ```paco
 struct View { r: &i64 }
@@ -115,7 +115,9 @@ Only a value the code owns can be moved: a local, a field of one, or a temporary
 
 **Reference counting.** `Rc<T>`, `Arc<T>`, `Cell<T>`, `RefCell<T>`, `Mutex<T>` and `RwLock<T>` are library types in the prelude. Ownership needs no special knowledge of them: the counted handle is the owner of the shared value, and dropping the last handle drops the value.
 
-**Crossing into a task.** Whether a value may be handed to another task is a property of its type that the compiler computes, with no trait to write. `Rc`, `Cell`, `RefCell`, function values, `dyn` borrows, generators and raw pointers stay in one task, and so does every type that contains one. The check runs wherever a value passes into or out of a task: `spawn` arguments, captures, channel elements and task results. A type parameter is judged by the type each call gives it. A struct that wraps a raw pointer is marked `#[task_safe]`, which is the author's promise about the resource behind it.
+**Crossing into a task.** Whether a value may be handed to another task is a property of its type that the compiler computes, with no trait to write. `Rc`, `Cell`, `RefCell`, `fn` values, `dyn` borrows, generators and raw pointers stay in one task, and so does every type that contains one. The check runs wherever a value passes into or out of a task: `spawn` arguments, captures, channel elements and task results. A type parameter is judged by the type each call gives it. A struct that wraps a raw pointer is marked `#[task_safe]`, which is the author's promise about the resource behind it.
+
+**Closures.** `|x| body` has the type `fn(A) -> R`. It captures each local by borrow, in the weakest mode its body needs, so it may change a `mut` local, it never allocates, and it cannot leave the block that wrote it. `move |x| body`, and the name of a function used as a value, have the type `move fn(A) -> R`: the closure owns what it captured in one counted heap block, it cannot change it, and the value may be returned, stored, cloned and handed to another task. `move fn` converts to `fn`, never the reverse. A `fn` value may change what it captured, so calling one needs exclusive access; a `move fn` is called through any borrow.
 
 **Drop.** A value that owns something is dropped exactly once: when its binding leaves scope (in reverse declaration order, including on `return`, `break`, `continue` and `?`), when an assignment overwrites the place holding it, or, for a temporary, at the end of the statement that created it. A moved-out binding is not dropped, including when the move happened on only some paths. A type's `drop` method runs before its fields are dropped, and fields drop in declaration order. A panic does not run drops.
 
