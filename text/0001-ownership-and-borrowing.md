@@ -41,6 +41,22 @@ fn append(b: &mut StringBuf, c: char) { b.push(c) }  // exclusive borrow
 
 The aliasing rule is: any number of `&` borrows, or exactly one `&mut`, never both at the same time.
 
+A borrow lends a value without giving it away, so a value that is not `Copy` cannot be moved out through one, nor out of an element of a collection. The program says which of the two it wants:
+
+```paco
+fn first(names: &Vec<string>) -> string {
+    names[0]             // ERROR: the element belongs to `names`
+}
+
+fn first_copy(names: &Vec<string>) -> string {
+    names[0].clone()     // a new string, paid for in plain sight
+}
+
+fn first_view(names: &Vec<string>) -> &string {
+    &names[0]            // no copy, borrowed from `names`
+}
+```
+
 No lifetime appears in either signature. The compiler works out how long each borrow must live from how it is used. A function that returns a borrow is inferred to borrow from its reference arguments (from `self` for a method):
 
 ```paco
@@ -83,9 +99,13 @@ A value is dropped when its owner goes out of scope. A type runs custom cleanup 
 
 **Moves.** Assigning, passing or returning a value of a non-`Copy` type moves it. Using a binding after it has been moved on any path is a compile error. A value moved inside a loop is valid on the next iteration only if every path through the body assigns it a new value first. Whether a binding copies depends only on its type. Inside a generic item, a parameter bounded by `Copy` copies and an unbounded one moves.
 
+Only a value the code owns can be moved: a local, a field of one, or a temporary. Taking a non-`Copy` value out of `*r`, `r.field`, `v[i]`, a borrowed `self` or a closure's capture is a compile error, and the compiler never inserts a clone to accept it. `mem::replace` and `Option::take` move a value out of a place reached through `&mut` by leaving another in it. A `match` on a borrow, or on a place that cannot be moved from, binds each payload as a borrow of the same kind.
+
 **Copy.** Raw pointers are also `Copy`. `&mut T` is never `Copy`, because duplicating it would break the aliasing rule. `#[derive(Copy)]` on a user type is rejected when a field is not `Copy`, and the diagnostic names the first such field.
 
 **Borrows.** `&expr` creates a shared borrow and `&mut expr` an exclusive one. While a `&mut` borrow is live, no other borrow of the same place may be used. While any `&` borrow is live, the place may not be mutated or moved. A borrow must not outlive the value it refers to.
+
+**Iterators.** The items of an iterator are detached when every borrow in them comes from a shared borrow the iterator holds: they borrow what it borrows, and may outlive it. Otherwise the iterator is lending: an item borrows the iterator, must be dead before the next `next`, and the type does not satisfy the bound `Iter` ([RFC 0004](0004-traits.md)), since generic code may keep an item across a `next`.
 
 **Lifetime inference.** Every borrow has a lifetime that the checker verifies, but the programmer does not write it in the common case. A value built from borrows is inferred to borrow from everything it was built from. A function result that may hold a borrow is inferred to borrow from the function's reference parameters. The compiler rejects:
 
