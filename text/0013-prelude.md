@@ -28,7 +28,7 @@ The prelude holds five groups of names, plus two free functions.
 
 **Ownership escape hatches.** `Box`, `Rc`, `Arc`, `Cell`, `RefCell`, `Mutex`, and `RwLock`. Other RFCs name these as the answer to a problem the language creates. A type that contains itself has no finite size unless a `Box` stands in between, and `Box<dyn Trait>` is how one owner holds a value of any type that satisfies a trait ([RFC 0004](0004-traits.md)). [RFC 0001](0001-ownership-and-borrowing.md) names `Rc` and `Arc` for ownership that is not tree-shaped. [RFC 0002](0002-mutability.md) names `Cell` and `RefCell` for mutating one field while the rest of a value stays immutable. [RFC 0008](0008-constants.md) forbids mutable globals and names `Arc<Mutex<T>>` as the replacement. A construct the language mandates should be easy to reach.
 
-**Concurrency.** `channel`, `Sender`, `Receiver`, `spawn_blocking`, and `TaskPanic`. `spawn` and `select` are keywords, and the types they produce and consume must be reachable without ceremony ([RFC 0017](0017-tasks-and-channels.md), [RFC 0019](0019-blocking-calls.md)). `TaskPanic` arrives in the `Err` arm of `handle.join()` without the caller ever naming it.
+**Concurrency.** `channel`, `Sender`, `Receiver`, `scope`, `Scope`, `ScopedHandle`, `spawn_blocking`, and `TaskPanic`. `scope` is the only way for a task to borrow. `spawn` and `select` are keywords, and the types they produce and consume must be reachable without ceremony ([RFC 0017](0017-tasks-and-channels.md), [RFC 0019](0019-blocking-calls.md)). `TaskPanic` arrives in the `Err` arm of `handle.join()` without the caller ever naming it.
 
 **Free functions.** `print` and `panic`.
 
@@ -42,7 +42,7 @@ The complete prelude:
 | Traits the compiler resolves | `From`, `Into`, `Display`, `Clone`, `Copy`, `Drop`, `Eq`, `Ord`, `Hash`, `Default`, `Add`, `Sub`, `Mul`, `Div`, `Rem`, `Neg`, `Index`, `Iter`, `FromIter`, `Call`, `Numeric` |
 | Collections | `Vec`, `Map`, `Set`, `StringBuf` |
 | Ownership escape hatches | `Box`, `Rc`, `Arc`, `Cell`, `RefCell`, `Mutex`, `RwLock` |
-| Concurrency | `channel`, `Sender`, `Receiver`, `spawn_blocking`, `TaskPanic` |
+| Concurrency | `channel`, `Sender`, `Receiver`, `scope`, `Scope`, `ScopedHandle`, `spawn_blocking`, `TaskPanic` |
 | Free functions | `print`, `panic` |
 
 Names deliberately left out:
@@ -91,3 +91,4 @@ As the standard library grows, new names may be proposed for the prelude. Each i
 - 2026-12-30, [pacolang/paco#272](https://github.com/pacolang/paco/issues/272): `Box` joins the ownership types of the prelude.
 - 2026-12-30, [pacolang/paco#381](https://github.com/pacolang/paco/issues/381): adds `Default`, which `#[derive(Default)]` names.
 - 2026-12-30, [pacolang/paco#163](https://github.com/pacolang/paco/issues/163): adds `FromIter`, which `Iter::collect` builds a collection through.
+- 2026-12-30, [pacolang/paco#277](https://github.com/pacolang/paco/issues/277): adds `scope`, `Scope` and `ScopedHandle`.

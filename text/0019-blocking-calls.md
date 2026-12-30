@@ -47,7 +47,7 @@ For a call known to return quickly, such as `strlen`, the warning can be ignored
 
 There is no blocking function type, no keyword marking a declaration as blocking, and no separate standard library for blocking code. A function that contains a blocking call has the same type as one that does not. This keeps the property [RFC 0017](0017-tasks-and-channels.md) relies on: one kind of function.
 
-The blocking pool is separate from the worker pool. It grows when all its threads are busy and a new closure arrives, up to its cap; beyond the cap, closures queue. Threads that stay idle are released.
+The blocking pool is separate from the worker pool. It grows when all its threads are busy and a new closure arrives, up to its cap, `PACO_BLOCKING_THREADS` (512 by default); beyond the cap, closures queue. Threads that stay idle are released.
 
 A call to an `extern` function outside a `spawn_blocking` closure fires the `blocking-call-on-worker` lint, which has a stable code and suggests wrapping the call in `spawn_blocking`. It is a lint and not a compile error because the compiler cannot know whether a foreign function blocks: `strlen` returns immediately, `cblas_sgemm` may run for a long time, and their declarations give the type checker no way to tell them apart. An error would force `spawn_blocking`, and its handoff cost, around every trivial foreign call. The lint leaves the decision to the programmer, who knows what the function does, while pointing at the risk.
 
@@ -80,3 +80,7 @@ None.
 ## Future possibilities
 
 The lint could learn to recognize foreign functions that are known not to block, reducing warnings on trivial calls. The blocking pool's cap is global; whether it should ever be set per call site is left to evidence from real workloads.
+
+## Changes
+
+- 2026-12-30, [pacolang/paco#277](https://github.com/pacolang/paco/issues/277): names the cap of the blocking pool, `PACO_BLOCKING_THREADS`, and its default.

@@ -52,7 +52,16 @@ for value in rx {              // iterates until the channel closes
 }
 ```
 
-Sending a value moves it. After `tx.send(v)` the sender cannot use `v`, so two tasks never hold mutable access to the same data. Data that must be shared across tasks is wrapped in `Arc` with explicit synchronization.
+Sending a value moves it. After `tx.send(v)` the sender cannot use `v`, so two tasks never hold mutable access to the same data. Data that must be shared across tasks is wrapped in `Arc` with explicit synchronization, or borrowed by the tasks of a scope.
+
+A `scope` bounds tasks in time and number. It returns only after its tasks have ended, so they can borrow what was declared before it:
+
+```paco
+scope(|s| {
+    s.limit(8);                          // at most 8 at once
+    for part in &parts { s.spawn(move || handle(part)); }
+});
+```
 
 `select` waits on several channel operations at once and runs the arm of the first one ready. A `timeout` arm bounds the wait, and a `default` arm makes the `select` non-blocking:
 
@@ -97,7 +106,7 @@ An `iter fn` runs no concurrency and does not involve the scheduler. It makes on
 
 ### Tasks
 
-`spawn` is an expression: `spawn <call>` or `spawn { ... }`. It schedules the task and evaluates to a handle. `handle.join()` suspends the caller until the task finishes and returns `Result<T, TaskPanic>`, where `T` is the task's result type.
+`spawn` is an expression: `spawn <call>` or `spawn { ... }`. It schedules the task and evaluates to a handle. `handle.join()` suspends the caller until the task finishes and returns `Result<T, TaskPanic>`, where `T` is the task's result type. It takes the handle, so a task is joined once.
 
 Tasks are scheduled M:N over a pool of worker OS threads. A task's stack starts at a few kilobytes and grows on demand, so thousands of tasks are normal.
 
@@ -111,9 +120,20 @@ A panic that reaches a task's entry point stops there. The runtime stores it and
 
 If the handle is dropped without being joined, the panic is logged and the task ends; the process keeps running. A panic in `main` has no spawner to receive it and ends the process with exit status 101.
 
+### Scopes and cancellation
+
+`scope<R>(f: fn(&Scope) -> R) -> R` calls `f`, waits for the tasks of the scope and returns `f`'s result.
+
+- `Scope::spawn` takes a closure written in the call, which may borrow task-safe values declared outside the `scope` call, or a `move fn` value, which borrows nothing. The borrows last until `scope` returns. The handle it returns cannot leave the scope.
+- `limit(n)` bounds the tasks started by the code of `f`. A spawn there suspends while all places are taken. Tasks started by those tasks are not counted, so none waits for a place while holding one.
+- `cancel()` and `deadline(d)` cancel the scope's tasks, and the scopes those tasks opened. Cancellation is cooperative: the task unwinds, running its drops, at its next suspension point, and its `join()` returns a `TaskPanic` whose `is_cancelled()` is true. A task that never suspends asks `task::cancelled()`.
+- A panic of a `Scope::spawn` task that nobody joined becomes a panic of `scope`, after every task has ended. A panic in `f` cancels the tasks and waits for them.
+
+Every task belongs to a scope. A bare `spawn` belongs to the innermost one running, and outside any `scope` to the program's. It cannot borrow, and its panic stays isolated. When `main` returns, the program waits for its scope's tasks; a panic in `main` cancels them first.
+
 ### Channels
 
-`channel<T>(capacity: n)` returns a `(Sender<T>, Receiver<T>)` pair. `send` moves its argument into the channel. A `Receiver<T>` is iterable and the loop ends when the channel is closed.
+`channel<T>(capacity: n)` holds at least one value: a smaller capacity is a compile error when it is constant and a panic otherwise. It returns a `(Sender<T>, Receiver<T>)` pair. `send` moves its argument into the channel. A `Receiver<T>` is iterable and the loop ends when the channel is closed.
 
 A non-`Arc` value sent over a channel is moved, so the borrow checker's ordinary rules ([RFC 0001](0001-ownership-and-borrowing.md)) rule out data races between tasks at compile time.
 
@@ -153,9 +173,13 @@ Transparent suspension also hides where a task may yield. A reader cannot tell f
 
 **`spawn` as a function taking a closure** (`spawn(|| ...)`) was considered. A prefix keyword needs no closure for the common case of spawning a call (`spawn f(x)`), and `spawn { ... }` covers the rest.
 
+**Forced scopes** (no `spawn` outside a scope) would make every task's owner visible, and would add a closure to the simplest programs. The program's own scope gives a bare `spawn` an owner without it.
+
+**Cancelling through a handle** was left out. A task is cancelled through the scope that owns it, so who may cancel is who waits.
+
 ## Prior art
 
-Go's goroutines and channels use M:N scheduling with transparent suspension and a `select` statement over channels. Erlang isolates failures at the process boundary. Rust, JavaScript and C# use explicit `async`/`await`, and the function-coloring problem is well documented in those communities. Python and C# generators are the model for `yield` in a synchronous iterator.
+Go's goroutines and channels use M:N scheduling with transparent suspension and a `select` statement over channels. Erlang isolates failures at the process boundary. Rust, JavaScript and C# use explicit `async`/`await`, and the function-coloring problem is well documented in those communities. Python and C# generators are the model for `yield` in a synchronous iterator. Rust's `std::thread::scope` lends locals to threads the same way, and Kotlin and Swift cancel cooperatively through the scope that owns a task.
 
 ## Unresolved questions
 
@@ -163,10 +187,9 @@ None.
 
 ## Future possibilities
 
-Structured concurrency: scoped task groups on top of `spawn` and `join` that guarantee every child task finishes or is cancelled before the scope exits. It fits this model without new keywords.
-
 Scheduler tuning such as work stealing and worker-pool sizing is not observable from Paco source and can change without affecting the language.
 
 ## Changes
 
 - 2026-12-30, [pacolang/paco#309](https://github.com/pacolang/paco/issues/309): a generator makes one allocation, sized to what it keeps, and one that lends its own state is a `LendingGenerator<T>`.
+- 2026-12-30, [pacolang/paco#277](https://github.com/pacolang/paco/issues/277): `scope`, limits, deadlines and cancellation; the program waits for its tasks; `join` takes the handle; a channel holds at least one value.
