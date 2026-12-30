@@ -54,13 +54,13 @@ for value in rx {              // iterates until the channel closes
 
 Sending a value moves it. After `tx.send(v)` the sender cannot use `v`, so two tasks never hold mutable access to the same data. Data that must be shared across tasks is wrapped in `Arc` with explicit synchronization.
 
-`select` waits on several channel operations at once and runs the arm of the first one ready. A `timeout` arm bounds the wait, and a `default` arm makes the `select` non-blocking:
+`select` waits on several channel operations at once and runs the arm of one that is ready. A `timeout` arm bounds the wait, and a `default` arm makes the `select` non-blocking:
 
 ```paco
 // `Duration` lives in stdlib::time; the file imports it with `use stdlib::time`.
 select {
     v = rx1.recv() => handle(v),
-    v = rx2.recv() => handle(v),
+    r = tx2.send(item) => log(r),
     timeout(time::Duration::seconds(1)) => print("took too long"),
 }
 
@@ -119,13 +119,20 @@ A non-`Arc` value sent over a channel is moved, so the borrow checker's ordinary
 
 ### `select`
 
-`select { arms }` is an expression. An arm is one of:
+`select { arms }` is an expression, and the types of its arms must agree. An arm is one of:
 
-- `name = expr => handler`: `expr` is a channel operation such as `rx.recv()`; its result is bound to `name` in `handler`.
-- `expr => handler`: a plain arm, used for `timeout(duration)`.
-- `default => handler`: runs immediately when no other arm is ready.
+- `name = rx.recv() => handler`: `name` is the `Result<T, RecvError>` that `recv` gives.
+- `name = tx.send(value) => handler`: `name` is the `Result<(), SendError>` that `send` gives.
+- `timeout(duration) => handler`: runs when no channel was ready for that long.
+- `default => handler`: runs at once when no channel is ready.
 
-The channel operations in the arms are not executed one after another. `select` registers all of them with the scheduler, suspends the task until one is ready, and runs that arm's handler. With a `default` arm it does not suspend.
+`name = ` may be left out. A `select` has at least one arm and at most one `timeout`, which does not go together with `default`.
+
+The channel operations are not executed one after another. `select` registers all of them with the scheduler, suspends the task until one is ready, and runs that arm. With a `default` arm it does not suspend.
+
+A `recv` arm is ready when its channel holds a value, or is closed and empty; a `send` arm when its channel has room, or is closed. The handler gets the `Result` because a closed channel makes the arm ready too. When several arms are ready, one is picked at random with equal probability: always taking the first would let a busy channel starve the others. An arm that is ready when the `select` notices that its time is over wins over `timeout`, so a zero duration tries the channels once.
+
+The channels and values of all arms are evaluated once, from top to bottom, before the wait. A variable offered by a `send` arm moves only if that arm runs: the other arms still have it, and a `select` in a loop can offer it again. For the borrow checker the arms are branches, and until one is chosen the offered variable and the channels are borrowed. Any other value expression is computed before the wait, and its value is dropped if the arm does not run.
 
 ### Generators
 
@@ -162,3 +169,7 @@ None.
 Structured concurrency: scoped task groups on top of `spawn` and `join` that guarantee every child task finishes or is cancelled before the scope exits. It fits this model without new keywords.
 
 Scheduler tuning such as work stealing and worker-pool sizing is not observable from Paco source and can change without affecting the language.
+
+## Changes
+
+- 2026-12-30, [pacolang/paco#298](https://github.com/pacolang/paco/issues/298): `select` picks at random among the arms that are ready instead of the first, an arm binds the `Result` of its operation, and `send` arms and their ownership are described.
