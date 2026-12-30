@@ -41,7 +41,7 @@ To let callers change one field but not another, make the fields private and exp
 
 There is no field-level mutability modifier. A `&mut T` borrow of a struct or enum grants write access to every field, and a `&T` borrow grants write access to none. The borrow checker tracks only whether a borrow is shared or exclusive, never per-field write permissions across a call.
 
-`Cell`, `RefCell`, `Mutex` and `RwLock` are ordinary library types. Their methods mutate the contained value through a shared borrow of the container, and the checker needs no special rule for them.
+`Cell`, `RefCell`, `Mutex` and `RwLock` are ordinary library types. Their methods mutate the contained value through a shared borrow of the container, and mutation needs no special rule for them. `Cell` and `RefCell` stay inside one task ([RFC 0001](0001-ownership-and-borrowing.md)); `Mutex` and `RwLock` may be shared.
 
 ## Drawbacks
 
