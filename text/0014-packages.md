@@ -64,7 +64,7 @@ If the running compiler is outside a module's range, the build stops before comp
 
 ## Reference-level explanation
 
-**Identity.** A module is identified by a path of the form `domain/segment/...`. One repository holds exactly one module; the repository's URL is the module path, fetched over `https://<module path>`. A tag on that repository names a version of that module. Tags follow semantic versioning.
+**Identity.** A module is identified by a path of the form `domain/segment/...`. One repository holds exactly one module; the repository's URL is the module path, fetched over `https://<module path>`. A tag on that repository names a version of that module. Tags follow semantic versioning. A tag with a pre-release suffix, such as `v1.2.0-rc.1`, is a version like any other. A dependency names one exact tag and no version is ever chosen for the user, so a pre-release is used only by a `paco.mod` that names it.
 
 **Manifest.** `paco.mod` is TOML with these fields:
 
@@ -82,7 +82,7 @@ A malformed `paco.mod` is a compile error, never a silent fallback.
 
 **Package cache.** Fetched dependencies live in a shared cache, `$PACO_PKG_CACHE`, else `~/.paco/pkg`, one directory per module path and tag. Concurrent `paco get` runs sharing the cache do not corrupt it.
 
-**Compiler version range.** Before compiling, the compiler checks the root module's `paco` range and the `paco` range of every fetched dependency against its own version. Any mismatch is an error.
+**Compiler version range.** Before compiling, the compiler checks the root module's `paco` range and the `paco` range of every fetched dependency against its own version. A range compares only `major.minor.patch`: its constraints have no pre-release suffix, and a pre-release of the compiler counts as the version it leads to, so `0.1.0-beta.1` satisfies `>=0.1.0`. Any mismatch is an error.
 
 **Linking.** A program includes only the modules it imports, directly or transitively. The output is a single binary. A program whose imported modules contain no `extern` blocks links statically; importing a module that binds a foreign library affects only the programs that import it ([RFC 0018](0018-ffi-and-unsafe.md)).
 
@@ -117,3 +117,7 @@ None.
 A vanity import domain, a dedicated hostname that redirects to the real repository location, would make module paths independent of the hosting provider. It needs HTTP-based path resolution that fetching does not specify today, and can be added later as an alias without breaking existing imports.
 
 A mirror or caching proxy could protect builds against an upstream repository disappearing.
+
+## Changes
+
+- 2026-12-30, [pacolang/paco#455](https://github.com/pacolang/paco/issues/455): says what a pre-release suffix means in the tag of a dependency and in a `paco` range.
