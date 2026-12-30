@@ -76,7 +76,7 @@ String methods:
 
 The indexing expressions `s[n]` and `s[a..b]` are type errors when `s` is a `string`.
 
-The `string-byte-boundary` lint reports boundary violations that can be proven at compile time. The `Option` returned by `get` covers the cases the lint cannot decide at compile time.
+The `string_byte_boundary` lint reports boundary violations that can be proven at compile time. The `Option` returned by `get` covers the cases the lint cannot decide at compile time.
 
 ## Drawbacks
 
@@ -101,3 +101,7 @@ None.
 ## Future possibilities
 
 A dedicated diagnostic that recognizes `s[n..m]` on a string and suggests the matching `s.get(n..m)` call, rather than a generic type error.
+
+## Changes
+
+- 2026-12-30, [pacolang/paco#310](https://github.com/pacolang/paco/issues/310): writes the lint's name as `#[allow]` takes it.

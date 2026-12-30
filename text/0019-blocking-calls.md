@@ -8,7 +8,7 @@
 
 ## Summary
 
-Calls that block an OS thread, such as foreign calls, run on a separate, growable blocking pool rather than on the scheduler's worker threads. `spawn_blocking` runs a closure on that pool and returns a handle with the same shape and panic isolation as `spawn`. Calling a foreign function directly outside `spawn_blocking` is not an error; it fires the `blocking-call-on-worker` lint.
+Calls that block an OS thread, such as foreign calls, run on a separate, growable blocking pool rather than on the scheduler's worker threads. `spawn_blocking` runs a closure on that pool and returns a handle with the same shape and panic isolation as `spawn`. Calling a foreign function directly outside `spawn_blocking` is not an error; it fires the `blocking_call_on_worker` lint.
 
 ## Motivation
 
@@ -49,7 +49,7 @@ There is no blocking function type, no keyword marking a declaration as blocking
 
 The blocking pool is separate from the worker pool. It grows when all its threads are busy and a new closure arrives, up to its cap; beyond the cap, closures queue. Threads that stay idle are released.
 
-A call to an `extern` function outside a `spawn_blocking` closure fires the `blocking-call-on-worker` lint, which has a stable code and suggests wrapping the call in `spawn_blocking`. It is a lint and not a compile error because the compiler cannot know whether a foreign function blocks: `strlen` returns immediately, `cblas_sgemm` may run for a long time, and their declarations give the type checker no way to tell them apart. An error would force `spawn_blocking`, and its handoff cost, around every trivial foreign call. The lint leaves the decision to the programmer, who knows what the function does, while pointing at the risk.
+A call to an `extern` function outside a `spawn_blocking` closure fires the `blocking_call_on_worker` lint, which has a stable code and suggests wrapping the call in `spawn_blocking`. It is a lint and not a compile error because the compiler cannot know whether a foreign function blocks: `strlen` returns immediately, `cblas_sgemm` may run for a long time, and their declarations give the type checker no way to tell them apart. An error would force `spawn_blocking`, and its handoff cost, around every trivial foreign call. The lint leaves the decision to the programmer, who knows what the function does, while pointing at the risk.
 
 ## Drawbacks
 
@@ -80,3 +80,7 @@ None.
 ## Future possibilities
 
 The lint could learn to recognize foreign functions that are known not to block, reducing warnings on trivial calls. The blocking pool's cap is global; whether it should ever be set per call site is left to evidence from real workloads.
+
+## Changes
+
+- 2026-12-30, [pacolang/paco#310](https://github.com/pacolang/paco/issues/310): writes the lint's name as `#[allow]` takes it.
