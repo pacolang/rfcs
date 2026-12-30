@@ -97,11 +97,12 @@ struct Rect {
 
 ### `unsafe`
 
-`unsafe { ... }` is an expression block. Inside it, exactly three additional operations are legal:
+`unsafe { ... }` is an expression block. Inside it, exactly four additional operations are legal:
 
 1. dereferencing a raw pointer;
 2. calling an `unsafe fn`;
-3. calling a foreign function.
+3. calling a foreign function;
+4. reading a field of a union.
 
 Nothing else changes. `unsafe` does not disable the borrow checker, does not allow use after move, and does not relax exhaustiveness checking.
 
@@ -139,6 +140,8 @@ A `#[repr(C)]` struct may contain numeric primitives, `bool`, raw pointers, C fu
 `#[repr(packed)]` on a struct gives every field, and the struct, alignment 1, with the fields in declaration order, as file formats and wire protocols need. Both combine with `C`. `packed` contradicts `align(N)`, on the struct itself and on a type one of its fields holds, and is a compile error with it. A packed struct has no `drop` method, for the reason a `#[repr(C)]` one has none.
 
 A field of a packed struct can be read and assigned by value, which compiles to an unaligned access. Borrowing one whose type has an alignment above 1 is a compile error, whichever way the program does it: `&h.len`, a method that takes `&self`, a `for` over `&h.items`, a pattern. The program copies the field into a local. Rust reached the same rule after years of a warning, because a borrow says nothing about where it came from.
+
+`#[repr(C)] union Name { a: u32, b: f32 }` binds a C union, which many C libraries have in their interfaces. Every field is at offset 0. The fields may be what a `#[repr(C)]` struct may hold, so no field owns anything, and a union has no type parameters, methods or derives. A literal names one field, writing a field is safe, and reading one is unsafe, because the compiler cannot know which was written. All fields share one place for the borrow checker. A union is `Copy`, cannot be matched on, and `union` is a word only where a declaration may start. For a value that is one of several things in Paco itself, `enum` is the answer.
 
 `size_of<T>()` and `align_of<T>()` return the size and alignment of any sized type, for allocation and copy sizes passed to C, and `offset_of<T>(field)` where the struct `T` keeps `field`. The three are prelude functions that return `i64`, are known at compile time and may appear in a `const`. The argument of `offset_of` is the bare name of a field, so no function may take that name.
 
@@ -188,3 +191,4 @@ Compiling Paco itself to GPU device code (PTX, SPIR-V), rather than only calling
 ## Changes
 
 - 2026-12-30, [pacolang/paco#279](https://github.com/pacolang/paco/issues/279): adds `#[repr(align(N))]`, `#[repr(packed)]` and `offset_of`, and makes the three layout functions part of the prelude.
+- 2026-12-30, [pacolang/paco#296](https://github.com/pacolang/paco/issues/296): adds `union`, and reading one of its fields to the operations that need `unsafe`.
