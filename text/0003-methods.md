@@ -8,7 +8,7 @@
 
 ## Summary
 
-A struct's or enum's methods are written inside its own definition block, so its data and its operations read as one unit. A separate `methods T { ... }` block exists only to extend a type defined in another module. Every method writes its receiver explicitly as `&self`, `&mut self` or `self`, and a function in the block with no receiver is an associated function, called as `Type::name(...)`.
+A struct's or enum's methods are written inside its own definition block, so its data and its operations read as one unit. A separate `methods T { ... }` block exists only to extend a type defined in another module, and a qualified block, `methods T: Trait { ... }`, satisfies a trait. Every method writes its receiver explicitly as `&self`, `&mut self` or `self`, and a function in the block with no receiver is an associated function, called as `Type::name(...)`.
 
 ## Motivation
 
@@ -64,6 +64,14 @@ methods<T> Vec<T> where T: Display {
 }
 ```
 
+Methods added this way can be called wherever your module is imported. They do not make the type satisfy a trait. A block that names the trait does:
+
+```paco
+methods AppError: From<IoError> {
+    fn from(e: IoError) -> AppError { AppError::Io(e) }
+}
+```
+
 ## Reference-level explanation
 
 A `struct` or `enum` block may contain fields (or variants), methods, associated functions, and associated type declarations used to satisfy traits ([RFC 0004](0004-traits.md)). Each member is private unless marked `pub` ([RFC 0012](0012-modules-and-visibility.md)).
@@ -76,9 +84,21 @@ Receiver = [ "&" | "&mut" ] "self" ;
 
 A receiver, when present, is the first parameter. `&self` and `&mut self` are ordinary shared and exclusive borrows of the value and follow the aliasing rule of [RFC 0001](0001-ownership-and-borrowing.md). `self` is an ordinary move. A `&mut self` method may be called only on a mutable binding or through a `&mut` borrow ([RFC 0002](0002-mutability.md)).
 
-A `methods` block is written `methods [GenericParams] Type [WhereClause] { ... }` and may contain methods, associated functions and associated type declarations. It is for types defined in another module. Methods on a type defined in the current module must be written in that type's own block; `methods` is not an alternative form for them.
+A `methods` block without a trait is written `methods [GenericParams] Type [WhereClause] { ... }` and may contain methods and associated functions. It is for types defined in another module. Methods on a type defined in the current module belong in that type's own block.
 
-Method resolution for a concrete type looks in two places: the type's own block, and the `methods` blocks for that type that are in scope.
+```ebnf
+MethodsBlock = "methods" [ GenericParams ] Type [ ":" TraitRef ] [ WhereClause ] "{" { MethodsMember } "}" ;
+```
+
+With a trait it is a **qualified block**, and it makes the type satisfy that trait ([RFC 0004](0004-traits.md)). It may be written for a local or a foreign type, under these rules:
+
+- It defines every method of the trait that has no default body and binds every associated type, may redefine the trait's other methods, and defines nothing else. Signatures are the trait's.
+- Its members have the visibility of the trait and take no `pub`.
+- An associated type it declares belongs to that trait only.
+- It is written in the module that defines the type or in the module that defines the trait. Anywhere else it is an error.
+- Its type cannot be a reference.
+
+Method resolution for a concrete type, as `value.method(args)` or `Type::function(args)`, looks at the type's own block and at the `methods` blocks without a trait that are in scope, and then at the qualified blocks. When several qualified blocks define the name and they are instantiations of one generic trait, the one whose trait arguments match the argument types is chosen. If none or more than one remains, the call is an error, and the programmer names the trait: `Trait<Args>::method(value, args)`. There is no other overloading: two methods of one name in a type's own methods are an error.
 
 The compiler warns when a method's receiver is `self` and the body only reads from `self`, suggesting `&self`.
 
@@ -86,7 +106,7 @@ The compiler warns when a method's receiver is `self` and the body only reads fr
 
 A type with many methods produces one long definition block, and its methods cannot be spread across files the way separate blocks would allow.
 
-Method lookup has two sources, the type's block and extension blocks, instead of one.
+Method lookup has three sources, the type's block, extension blocks and qualified blocks, instead of one.
 
 ## Rationale and alternatives
 
@@ -97,6 +117,8 @@ Method lookup has two sources, the type's block and extension blocks, instead of
 **Methods only inside the type.** This has no boilerplate for the local case but offers no way to extend a type whose source you do not control, which is a common need.
 
 **Nested methods plus `methods T` for external types (chosen).** The local case needs no extra block, and extension is still possible where nesting cannot reach.
+
+**Several methods of one name on a type.** Converting from two error types needs two functions called `from`. Overloading by parameter type would allow it for every method and make each call depend on inference. A qualified block gives each `from` a trait of its own, so names in a type stay unique.
 
 **Receiver spelling.** A suffix form such as `self&` was considered. Paco writes `&` as a prefix everywhere a borrow appears: in borrow types (`&T`, `&mut []f32`) and in borrow expressions (`&x`, `&mut buf`). A suffix at the receiver would be the only exception, at the most frequently written position in the language. `&self` and `&mut self` keep one rule.
 
@@ -113,3 +135,7 @@ None.
 ## Future possibilities
 
 If long definition blocks become a recurring problem, a lint for oversized type bodies could be added without changing where methods live.
+
+## Changes
+
+- 2026-12-30, [pacolang/paco#274](https://github.com/pacolang/paco/issues/274): adds the qualified block `methods T: Trait<Args> { ... }`, where it may be written, and how a call chooses between blocks.

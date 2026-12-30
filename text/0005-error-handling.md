@@ -66,15 +66,20 @@ trait From<Src> {
 }
 ```
 
-An error type absorbs another error type by defining a `from` function for it. Trait satisfaction is implicit ([RFC 0004](0004-traits.md)), so no separate declaration is needed:
+An error type absorbs another error type with a qualified block for it ([RFC 0004](0004-traits.md)), one for each source type:
 
 ```paco
 enum AppError {
     Io(IoError),
     Parse(ParseError),
+}
 
-    fn from(e: IoError) -> Self    { AppError::Io(e) }
-    fn from(e: ParseError) -> Self { AppError::Parse(e) }
+methods AppError: From<IoError> {
+    fn from(e: IoError) -> AppError { AppError::Io(e) }
+}
+
+methods AppError: From<ParseError> {
+    fn from(e: ParseError) -> AppError { AppError::Parse(e) }
 }
 
 fn load() -> Result<Config, AppError> {
@@ -84,7 +89,7 @@ fn load() -> Result<Config, AppError> {
 }
 ```
 
-Every conversion `?` performs is visible in the destination type's own definition.
+Every conversion `?` performs is written in a block that names both types.
 
 ### Panics are for bugs
 
@@ -113,17 +118,17 @@ A panicking task is handled the same way as any other fallible operation. See [R
 
 When `?` is applied to a `Result<T, SrcError>` inside a function returning `Result<U, DstError>`:
 
-- If `SrcError` is `DstError`, the `Err` value is returned unchanged.
-- If they differ, the compiler emits a call to `DstError::from(src_error)` and returns the converted value.
-- If no `From<SrcError>` implementation exists for `DstError`, the `?` expression is a type error, reported at that site.
+- If `SrcError` is `DstError`, the `Err` value is returned unchanged and `From` is not consulted.
+- If they differ, the compiler calls `from` of `DstError`'s `From<SrcError>` block and returns the converted value.
+- If `DstError` has no `From<SrcError>` block, the `?` expression is a type error, reported at that site.
 
-A `from` function with the matching signature is a `From` implementation under the ordinary rules of implicit trait satisfaction. The compiler never synthesizes a conversion that is not written in the program.
+`From` has a type parameter, so a plain function called `from` is not an implementation of it. The compiler never synthesizes a conversion that is not written in the program.
 
 A panic is captured at the entry point of the task it occurs in and stored for retrieval through that task's `join()`. It does not propagate past the task boundary.
 
 ## Drawbacks
 
-An error type at the boundary of many subsystems accumulates one `from` function per source type. Each is short and explicit, but the block can grow long.
+An error type at the boundary of many subsystems accumulates one block per source type. Each is short and explicit, but there can be many.
 
 `?` is coupled to one specific trait, `From`. This is a small piece of compiler behavior tied to a library item.
 
@@ -133,7 +138,7 @@ An error type at the boundary of many subsystems accumulates one `from` function
 
 **Compiler-synthesized conversions.** The compiler could infer conversions between error types without programmer-written code. This maximizes ergonomics, but the conversion logic would be something the reader has to trust rather than read.
 
-**Auto-calling a programmer-written `From`.** `?` does the mechanical work of invoking the conversion, and every conversion that exists is written inside the destination type. This removes the boilerplate without hiding any logic.
+**Auto-calling a programmer-written `From`.** `?` does the mechanical work of invoking the conversion, and every conversion that exists is written in the program. This removes the boilerplate without hiding any logic.
 
 **Panicking on handleable conditions.** Panicking on a bad string boundary or a shape mismatch is familiar and keeps signatures short, but it makes a recoverable condition unrecoverable and hides the failure path from the signature. Returning `Option` or `Result` makes the failure visible where it can occur.
 
@@ -150,3 +155,7 @@ None.
 ## Future possibilities
 
 For the common "wrap this error type in that variant" shape, `comptime` ([RFC 0016](0016-comptime.md)) could derive routine `from` functions, without changing how `?` and `From` interact.
+
+## Changes
+
+- 2026-12-30, [pacolang/paco#274](https://github.com/pacolang/paco/issues/274): `From` is satisfied by a qualified block for each source type instead of several functions called `from` in the type's body.

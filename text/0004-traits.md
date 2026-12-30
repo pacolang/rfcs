@@ -8,7 +8,7 @@
 
 ## Summary
 
-A trait names a set of functions, constants and associated types. A type satisfies a trait implicitly, by having members with matching signatures; there is no `implements` declaration. Generic code states what it needs with bounds (`T: Ord + Copy`, or a `where` clause), is type-checked once against those bounds, and is checked again at each instantiation, with an error at the call site when a concrete type does not satisfy them. Operators and indexing resolve to a fixed set of operator traits, so a user type gets `+` or `m[i, j]` by providing the matching method. Calls through bounds are dispatched statically.
+A trait names a set of functions, constants and associated types. A type satisfies a trait implicitly, by having members with matching signatures. A trait with type parameters, or with no required method, is satisfied by a qualified block, `methods T: Trait<Args> { ... }`. Generic code states what it needs with bounds (`T: Ord + Copy`, or a `where` clause), is type-checked once against those bounds, and is checked again at each instantiation, with an error at the call site when a concrete type does not satisfy them. Operators and indexing resolve to a fixed set of operator traits, so a user type gets `+` or `m[i, j]` by providing the matching method. Calls through bounds are dispatched statically.
 
 ## Motivation
 
@@ -44,6 +44,22 @@ struct Square {
 ```
 
 `Square` does not define `is_empty`, so it gets the trait's default.
+
+### Satisfying a trait with a block
+
+A type can convert from several error types, or be indexed in several ways, so a trait with type parameters needs one implementation for each set of arguments. A qualified block ([RFC 0003](0003-methods.md)) names the trait:
+
+```paco
+methods AppError: From<IoError> {
+    fn from(e: IoError) -> AppError { AppError::Io(e) }
+}
+
+methods AppError: From<ParseError> {
+    fn from(e: ParseError) -> AppError { AppError::Parse(e) }
+}
+```
+
+The same form satisfies two traits whose method names collide, satisfies a trait of yours for a type from another module, and marks a type with a trait that requires nothing: `methods Token: Secret {}`.
 
 ### Bounds
 
@@ -88,22 +104,25 @@ trait Index<Idx> {
 }
 ```
 
-The implementing type supplies it with a `type` member in its own block (or in a `methods` block):
+The implementing type supplies it with a `type` member, in its own block or in the qualified block:
 
 ```paco
 pub struct Matrix {
     data: []f32,
     cols: i64,
+}
 
+methods Matrix: Index<(i64, i64)> {
     type Output = f32;
 
-    pub fn index(&self, i: (i64, i64)) -> &f32 {
-        &self.data[i.0 * self.cols + i.1]
+    fn index(&self, i: (i64, i64)) -> &f32 {
+        let (row, col) = i;
+        &self.data[row * self.cols + col]
     }
 }
 ```
 
-When exactly one trait method mentions the associated type, the compiler can read it from that method's signature, and the `type` member may be left out. An iterator whose `next` returns `Option<i64>` has `Item = i64`:
+When exactly one required method of the trait mentions the associated type, the compiler can read it from that method's signature, and the `type` member may be left out. An iterator whose `next` returns `Option<i64>` has `Item = i64`:
 
 ```paco
 struct Countdown {
@@ -115,7 +134,7 @@ struct Countdown {
 }
 ```
 
-Generic code refers to the chosen type through the parameter, as `I::Item`.
+Generic code refers to the chosen type through the parameter, as `I::Item`. A bound can also fix it: `I: Iter<Item = i64>` accepts only iterators of `i64`.
 
 ### Operators
 
@@ -125,9 +144,10 @@ Operators are calls to methods of operator traits in the prelude ([RFC 0013](001
 |---|---|---|
 | `a + b`, `a - b`, `a * b`, `a / b`, `a % b` | `Add`, `Sub`, `Mul`, `Div`, `Rem` | `fn add(&self, other: Self) -> Self`, ... |
 | `-a` | `Neg` | `fn neg(&self) -> Self` |
-| `a == b`, `a != b` | `Eq` | `fn eq(&self, other: Self) -> bool` |
-| `a < b`, `a <= b`, `a > b`, `a >= b` | `Ord` | `fn cmp(&self, other: Self) -> i64` |
+| `a == b`, `a != b` | `Eq` | `fn eq(&self, other: &Self) -> bool` |
+| `a < b`, `a <= b`, `a > b`, `a >= b` | `Ord` | `fn cmp(&self, other: &Self) -> i64` |
 | `a[i]`, `a[i, j]`, ... | `Index<Idx>` | `fn index(&self, i: Idx) -> &Self::Output` |
+| `a[i] = v` | `IndexMut<Idx>` | `fn index_mut(&mut self, i: Idx) -> &mut Self::Output` |
 | `for x in it` | `Iter` | `fn next(&mut self) -> Option<Self::Item>` |
 | `f(...)` on a value | `Call` | `call` |
 
@@ -162,27 +182,51 @@ AssocTypeDecl    = "type" Identifier [ ":" TraitBoundList ] [ "=" Type ] ";" ;
 
 A trait function ending in `;` is required. One ending in a block is a default method. Member signatures are resolved with `Self`, the trait's generic parameters and projections such as `Self::Output` in scope; an unknown type in a member signature is reported at that type.
 
-A struct, enum or `methods` block binds an associated type with `type Name = Type;`.
+A struct, enum or qualified block binds an associated type with `type Name = Type;`. In a qualified block the binding belongs to that block's trait.
 
 ### Satisfaction
 
-A concrete type `C` satisfies trait `Tr<Args>` when, after substituting `Self` with `C`, the trait's parameters with `Args`, and each associated type with its binding:
+How a trait is satisfied depends on its kind. No trait is satisfied by default.
 
-- `C` has a method or associated function for every required member of `Tr`, with the same name, the same receiver kind (`&self`, `&mut self` or `self`, exactly), the same parameter types and the same return type;
+| Kind | Traits | Satisfied by |
+|---|---|---|
+| Property | `Copy`, `Numeric`, `Float` | a predicate the compiler computes over the type: `Copy` by the rules of [RFC 0001](0001-ownership-and-borrowing.md), `Numeric` and `Float` for the primitives only |
+| Structural | traits without type parameters that have a required method | the type's inherent methods, or a qualified block |
+| Generic | traits with type parameters | a qualified block |
+| Marker | other traits with no required method | a qualified block, which may be empty |
+
+A concrete type `C` satisfies a structural trait `Tr` when, after substituting `Self` with `C` and each associated type with its binding:
+
+- `C` has an inherent method or associated function for every required member of `Tr`, with the same name, the same receiver kind (`&self`, `&mut self` or `self`, exactly), the same parameter types and the same return type;
 - every associated type of `Tr` is bound, either by a `type` member or by inference.
 
-Methods come from `C`'s own block and from `methods` blocks for `C` in scope ([RFC 0003](0003-methods.md)). An associated type is inferred when it has no `type` member and exactly one trait method mentions it; if inference is ambiguous, the compiler asks for an explicit `type` member. Each distinct set of trait arguments is a distinct trait: satisfying `Index<i64>` says nothing about `Index<(i64, i64)>`.
+Inherent methods come from `C`'s own block and from `methods` blocks without a trait in the module that defines `C`. Methods that another module adds never count, so whether a type satisfies a trait does not depend on what the current module imports. When `C` is `pub`, only its `pub` methods count; `drop` is the exception, since it is the destructor whatever its visibility. An associated type is inferred when it has no `type` member and exactly one required method mentions it; if inference is ambiguous, the compiler asks for an explicit `type` member.
 
-No declaration links a type to a trait, so there are no overlapping implementations and no rules about which module may declare one.
+Each distinct set of trait arguments is a distinct trait: satisfying `Index<i64>` says nothing about `Index<(i64, i64)>`, and `T: From<A>` and `T: From<B>` are different bounds.
 
-Traits with no members, such as `Copy` and `Numeric`, would be satisfied by every type under the structural rule, so the compiler decides them: `Copy` by the rules of [RFC 0001](0001-ownership-and-borrowing.md), and `Numeric` natively for the integer and floating-point primitives only.
+A qualified block is written in the module of the type or of the trait. Two blocks whose types and trait arguments can be made equal by some substitution of their parameters are an error, as is a block for a trait the type already satisfies structurally or for a property. There is no specialization.
+
+`Iter` has one more condition: the items must not borrow the iterator itself ([RFC 0001](0001-ownership-and-borrowing.md)).
 
 ### Native satisfaction by primitives
 
 - Integer and float primitives satisfy `Add`, `Sub`, `Mul`, `Div`, `Rem`, `Eq`, `Ord`, `Clone`, `Copy`, `Display` and `Numeric`. Signed integers and floats also satisfy `Neg`.
 - `bool` and `char` satisfy `Eq`, `Ord`, `Clone`, `Copy` and `Display`.
 - `string` satisfies `Eq`, `Ord`, `Clone` and `Display`.
+- `string` also satisfies `Add`.
 - Every integer type, `bool`, `char` and `string` satisfy `Hash`. Floats do not.
+
+### Reference types
+
+Calling a method through a reference looks through it to the referent. Satisfying a bound does not: a reference type satisfies only the traits below, and a qualified block cannot name one.
+
+| Trait | `&T` | `&mut T` |
+|---|---|---|
+| `Copy`, `Clone` | yes, copying the reference | no |
+| `Display`, `Hash`, `Call` | when `T` does | when `T` does |
+| `Eq`, `Ord` | when `T` does, comparing the referents | no |
+| `Iter` | no | when `T` does, with the same `Item` |
+| every other trait | no | no |
 
 ### Bounds
 
@@ -191,6 +235,10 @@ GenericParam   = Identifier [ ":" TraitBoundList ] | ... ;
 WhereClause    = "where" WhereBound { "," WhereBound } [ "," ] ;
 WhereBound     = ( Lifetime | Type ) ":" TraitBoundList ;
 TraitBoundList = TraitBound { "+" TraitBound } ;
+TraitBound     = [ "?" ] ( TraitRef | TypeBound ) ;
+TraitRef       = Path | GenericType ;
+TypeBound      = TypePath [ "<" AssocBinding { "," AssocBinding } ">" ] ;
+AssocBinding   = Identifier "=" Type ;
 ```
 
 A bound naming something that is not a trait is an error. A `?Trait` bound is rejected as not supported.
@@ -213,6 +261,8 @@ A binary operator `a op b` is the call `a.method(b)` of the corresponding trait.
 
 An index expression with one subscript `a[e]` resolves through `Index<E>`, where `E` is the type of `e`. With several subscripts `a[e1, ..., en]` it resolves through `Index<(E1, ..., En)>`, with the subscripts passed as a tuple. The type of the index expression is the `Output` of that trait for the indexed type.
 
+An assignment `a[e] = v` calls `index_mut` of `IndexMut<E>`, chosen the same way.
+
 A `for` loop over a value calls its `Iter::next` until it returns `None`.
 
 Operators bind to the prelude's operator traits, not to whatever those names resolve to in the current module. Shadowing `Add` in a module does not change what `+` means there ([RFC 0013](0013-prelude.md)).
@@ -223,7 +273,7 @@ The bitwise operators `&`, `|`, `^`, `<<`, `>>` and prefix `~` apply to integer 
 
 A type can satisfy a trait by coincidence, when it happens to have a method with the same name and signature. Matching whole signatures makes this rarer than matching names, but it cannot rule it out.
 
-Because no declaration ties a type to a trait, renaming or changing a method can silently stop a type from satisfying a trait. The error appears where the type is used with a bounded generic, which may be far from the change.
+Because no declaration ties a type to a structural trait, renaming or changing a method can silently stop a type from satisfying a trait. The error appears where the type is used with a bounded generic, which may be far from the change.
 
 Checking satisfaction at every instantiation, and generating code per instantiation, adds compile time and binary size in heavily generic programs.
 
@@ -231,7 +281,9 @@ The type of an index expression depends on trait resolution, so the checker must
 
 ## Rationale and alternatives
 
-**Explicit declarations (`impl Trait for Type`, `implements`).** They document intent and prevent accidental satisfaction. They also require the type's author or the trait's author to write the link, and bring rules about where such declarations may live and how overlapping ones are resolved. Structural satisfaction lets independent libraries meet without either changing, and has no overlap to resolve.
+**Explicit declarations (`impl Trait for Type`, `implements`).** They document intent and prevent accidental satisfaction. They also require the type's author or the trait's author to write the link, and bring rules about where such declarations may live and how overlapping ones are resolved. Structural satisfaction lets independent libraries meet without either changing, and has no overlap to resolve. It works only when a type can satisfy a trait in one way. A trait with type parameters can be satisfied once per set of arguments, which one method name can't express, so those traits, and only those and markers, need a declaration.
+
+**Counting methods added by any module in scope.** It would let an extension block satisfy a trait, but the same type would then satisfy a trait in one module and not in another, and two modules could disagree about which method it means. A block in the module of the type or of the trait has one answer everywhere.
 
 **Matching by method name only.** Simpler, but a same-named method with different types would satisfy the trait and fail later. Matching the full signature, including the receiver kind, keeps satisfaction precise.
 
@@ -254,3 +306,7 @@ Go interfaces are satisfied structurally, without a declaration, and checked sta
 ## Future possibilities
 
 - Trait objects (`dyn Trait`) for dynamic dispatch, with the cost of a table lookup visible in the type.
+
+## Changes
+
+- 2026-12-30, [pacolang/paco#274](https://github.com/pacolang/paco/issues/274): traits with type parameters and marker traits are satisfied by a qualified block; only methods from the type's own module count; adds `IndexMut`, associated type bindings in bounds and the table of traits a reference satisfies.
