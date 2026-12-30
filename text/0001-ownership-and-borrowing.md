@@ -71,6 +71,8 @@ fn longest<'a>(x: &'a string, y: &'a string) -> &'a string {
 }
 ```
 
+A method that borrows `self` is not ambiguous: what it returns follows `self`, whatever other borrows it takes, and a receiver can name its lifetime as `&'a self` when the signature wants to say it. The body is held to what the signature says, so returning a borrow of another parameter is an error at the function and not at its callers.
+
 Structs, enum variants, tuples and collections may hold borrows without annotations, and a closure borrows what it captures. The compiler rejects any way such a value could outlive what it borrows from:
 
 ```paco
@@ -168,4 +170,5 @@ None.
 ## Changes
 
 - 2026-12-30: [pacolang/paco#307](https://github.com/pacolang/paco/issues/307). `Rc` and `Arc` lend the shared value and the cells lend theirs to a closure, where both used to copy it.
+- 2026-12-30: [pacolang/paco#442](https://github.com/pacolang/paco/issues/442). A borrow returned by a method follows `self` unless a lifetime is written, `&'a self` can be written, and a body can't return a borrow that its signature leaves out.
 - 2026-12-30: [pacolang/paco#275](https://github.com/pacolang/paco/issues/275). Says how `Mutex` and `RwLock` wait, that `RwLock` readers run together, and that a panic inside `update` poisons the cell. Corrects the text on drops, which said that a panic does not run them.
