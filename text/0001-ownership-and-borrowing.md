@@ -93,7 +93,9 @@ A value is dropped when its owner goes out of scope. A type runs custom cleanup 
 - storing it into a place that is used after the borrowed value's scope ends, or that lives outside the loop whose body declares the borrowed value;
 - storing it through a reference parameter, which always outlives the function's locals.
 
-**Reference counting.** `Rc<T>`, `Arc<T>`, `Cell<T>`, `RefCell<T>`, `Mutex<T>` and `RwLock<T>` are library types in the prelude. The borrow checker needs no special knowledge of them: the counted handle is the owner of the shared value, and dropping the last handle drops the value.
+**Reference counting.** `Rc<T>`, `Arc<T>`, `Cell<T>`, `RefCell<T>`, `Mutex<T>` and `RwLock<T>` are library types in the prelude. Ownership needs no special knowledge of them: the counted handle is the owner of the shared value, and dropping the last handle drops the value.
+
+**Crossing into a task.** Whether a value may be handed to another task is a property of its type that the compiler computes, with no trait to write. `Rc`, `Cell`, `RefCell`, function values, `dyn` borrows, generators and raw pointers stay in one task, and so does every type that contains one. The check runs wherever a value passes into or out of a task: `spawn` arguments, captures, channel elements and task results. A type parameter is judged by the type each call gives it. A struct that wraps a raw pointer is marked `#[task_safe]`, which is the author's promise about the resource behind it.
 
 **Drop.** A value that owns something is dropped exactly once: when its binding leaves scope (in reverse declaration order, including on `return`, `break`, `continue` and `?`), when an assignment overwrites the place holding it, or, for a temporary, at the end of the statement that created it. A moved-out binding is not dropped, including when the move happened on only some paths. A type's `drop` method runs before its fields are dropped, and fields drop in declaration order. A panic does not run drops.
 
