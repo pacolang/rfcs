@@ -91,7 +91,15 @@ let node = Rc::new(Node { value: 1 });
 let other = node.clone();   // increments the count; the node is not copied
 ```
 
-`Rc<T>` is for a single task and `Arc<T>` is safe to share across tasks. Shared contents are read-only; to mutate them, wrap the data in `Cell<T>` or `RefCell<T>` under `Rc`, or `Mutex<T>` or `RwLock<T>` under `Arc`. Each of these is an ordinary library type whose cost (a count update, a runtime borrow check, a lock) shows up as a call in the code.
+`Rc<T>` is for a single task and `Arc<T>` is safe to share across tasks. Shared contents are read-only; to mutate them, wrap the data in `Cell<T>` or `RefCell<T>` under `Rc`, or `Mutex<T>` or `RwLock<T>` under `Arc`. Each of these is an ordinary library type whose cost (a count update, a runtime borrow check, a lock) shows up as a call in the code. Reading a shared value never copies it: methods and fields work through the handle, and a cell lends its value to a closure.
+
+```paco
+let names: Arc<Vec<string>> = Arc::new(Vec::new());
+print(names.len());
+let user = Mutex::new(User { name: "ana", visits: 0 });
+user.update(|u| u.visits += 1);
+let name = user.read(|u| u.name.clone());
+```
 
 A value is dropped when its owner goes out of scope. A type runs custom cleanup by providing `fn drop(&mut self)` (the `Drop` trait), so a file or socket closes at a point the reader can see in the source.
 
@@ -115,6 +123,12 @@ Only a value the code owns can be moved: a local, a field of one, or a temporary
 
 **Reference counting.** `Rc<T>`, `Arc<T>`, `Cell<T>`, `RefCell<T>`, `Mutex<T>` and `RwLock<T>` are library types in the prelude. Ownership needs no special knowledge of them: the counted handle is the owner of the shared value, and dropping the last handle drops the value.
 
+`Rc` and `Arc` lend: `get` returns `&T`, and a method call or a field access on the handle sees through to the value as it does through `&T`. The value is read-only through them. The handle's own methods (`get`, `clone`, `strong_count`) win over the value's.
+
+`Cell<T>` requires `T: Copy` and gives and takes whole values with `get`, `set` and `replace`. `RefCell<T>`, `Mutex<T>` and `RwLock<T>` lend their value to a closure, `read<R>(&self, f: fn(&T) -> R) -> R` and `update<R>(&self, f: fn(&mut T) -> R) -> R`, and swap it with `set` and `replace`. The closure is the whole extent of the access, so there is no guard type, and nothing borrowed from the value may leave it. A `RefCell` allows `read` inside `read` and panics on any other overlap. The access is given back when the closure returns and when it panics. `set` and `replace` hold it only for the swap, so the old value is dropped after it is free again.
+
+The `T` of a cell holds no borrow and no `fn`, since a later `set` could store one that lives for less time than the cell; a `move fn` is allowed.
+
 **Crossing into a task.** Whether a value may be handed to another task is a property of its type that the compiler computes, with no trait to write. `Rc`, `Cell`, `RefCell`, `fn` values, `dyn` borrows, generators and raw pointers stay in one task, and so does every type that contains one. The check runs wherever a value passes into or out of a task: `spawn` arguments, captures, channel elements and task results. A type parameter is judged by the type each call gives it. A struct that wraps a raw pointer is marked `#[task_safe]`, which is the author's promise about the resource behind it.
 
 **Closures.** `|x| body` has the type `fn(A) -> R`. It captures each local by borrow, in the weakest mode its body needs, so it may change a `mut` local, it never allocates, and it cannot leave the block that wrote it. `move |x| body`, and the name of a function used as a value, have the type `move fn(A) -> R`: the closure owns what it captured in one counted heap block, it cannot change it, and the value may be returned, stored, cloned and handed to another task. `move fn` converts to `fn`, never the reverse. A `fn` value may change what it captured, so calling one needs exclusive access; a `move fn` is called through any borrow.
@@ -125,7 +139,7 @@ Only a value the code owns can be moved: a local, a field of one, or a temporary
 
 Lifetime inference cannot cover every borrowing pattern. Where it fails, the programmer gets a diagnostic about a lifetime they never wrote, which can be harder to act on than an error against an explicit annotation.
 
-Ownership still rejects some correct programs, most visibly cyclic and graph-shaped data. Those programs need `Rc`/`Arc` and interior mutability, which add runtime cost and a runtime failure mode (`RefCell` panics on a conflicting borrow).
+Ownership still rejects some correct programs, most visibly cyclic and graph-shaped data. Those programs need `Rc`/`Arc` and interior mutability, which add runtime cost and a runtime failure mode (`RefCell` panics on a conflicting use).
 
 ## Rationale and alternatives
 
@@ -148,3 +162,7 @@ How far inference extends before an explicit lifetime is required. The set of pr
 ## Future possibilities
 
 None.
+
+## Changes
+
+- 2026-12-30: [pacolang/paco#307](https://github.com/pacolang/paco/issues/307). `Rc` and `Arc` lend the shared value and the cells lend theirs to a closure, where both used to copy it.
