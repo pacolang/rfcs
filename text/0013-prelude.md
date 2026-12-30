@@ -22,7 +22,7 @@ The prelude holds five groups of names, plus two free functions.
 
 **Desugaring targets.** `Option`, `Some`, `None`, `Result`, `Ok`, and `Err`. The `?` operator and every fallible signature depend on them directly ([RFC 0005](0005-error-handling.md)).
 
-**Traits the compiler resolves.** `From`, `Into`, `Display`, `Clone`, `Copy`, `Drop`, `Eq`, `Ord`, `Hash`, `Default`, `Add`, `Sub`, `Mul`, `Div`, `Rem`, `Neg`, `Index`, `Iter`, `Call`, and `Numeric`. Operators resolve against them ([RFC 0004](0004-traits.md)), `?` calls `From::from`, `for` desugars through `Iter`, and `#[derive(...)]` names them. A trait the compiler already knows by name should not need an import.
+**Traits the compiler resolves.** `From`, `Into`, `Display`, `Clone`, `Copy`, `Drop`, `Eq`, `Ord`, `Hash`, `Default`, `Add`, `Sub`, `Mul`, `Div`, `Rem`, `Neg`, `Index`, `Iter`, `FromIter`, `Call`, and `Numeric`. Operators resolve against them ([RFC 0004](0004-traits.md)), `?` calls `From::from`, `for` desugars through `Iter`, and `#[derive(...)]` names them. A trait the compiler already knows by name should not need an import.
 
 **Collections.** `Vec`, `Map`, `Set`, and `StringBuf`. Collections have no literal syntax and are always built with a call such as `Vec::new()` ([RFC 0011](0011-collections.md)). Requiring an import as well would make the most common construction in a program cost two lines.
 
@@ -39,7 +39,7 @@ The complete prelude:
 | Group | Names |
 |---|---|
 | Desugaring targets | `Option`, `Some`, `None`, `Result`, `Ok`, `Err` |
-| Traits the compiler resolves | `From`, `Into`, `Display`, `Clone`, `Copy`, `Drop`, `Eq`, `Ord`, `Hash`, `Default`, `Add`, `Sub`, `Mul`, `Div`, `Rem`, `Neg`, `Index`, `Iter`, `Call`, `Numeric` |
+| Traits the compiler resolves | `From`, `Into`, `Display`, `Clone`, `Copy`, `Drop`, `Eq`, `Ord`, `Hash`, `Default`, `Add`, `Sub`, `Mul`, `Div`, `Rem`, `Neg`, `Index`, `Iter`, `FromIter`, `Call`, `Numeric` |
 | Collections | `Vec`, `Map`, `Set`, `StringBuf` |
 | Ownership escape hatches | `Box`, `Rc`, `Arc`, `Cell`, `RefCell`, `Mutex`, `RwLock` |
 | Concurrency | `channel`, `Sender`, `Receiver`, `spawn_blocking`, `TaskPanic` |
@@ -90,3 +90,4 @@ As the standard library grows, new names may be proposed for the prelude. Each i
 
 - 2026-12-30, [pacolang/paco#272](https://github.com/pacolang/paco/issues/272): `Box` joins the ownership types of the prelude.
 - 2026-12-30, [pacolang/paco#381](https://github.com/pacolang/paco/issues/381): adds `Default`, which `#[derive(Default)]` names.
+- 2026-12-30, [pacolang/paco#163](https://github.com/pacolang/paco/issues/163): adds `FromIter`, which `Iter::collect` builds a collection through.
