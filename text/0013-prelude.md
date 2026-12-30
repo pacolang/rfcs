@@ -26,7 +26,7 @@ The prelude holds five groups of names, plus two free functions.
 
 **Collections.** `Vec`, `Map`, `Set`, and `StringBuf`. Collections have no literal syntax and are always built with a call such as `Vec::new()` ([RFC 0011](0011-collections.md)). Requiring an import as well would make the most common construction in a program cost two lines.
 
-**Ownership escape hatches.** `Rc`, `Arc`, `Cell`, `RefCell`, `Mutex`, and `RwLock`. Other RFCs name these as the answer to a problem the language creates. [RFC 0001](0001-ownership-and-borrowing.md) names `Rc` and `Arc` for ownership that is not tree-shaped. [RFC 0002](0002-mutability.md) names `Cell` and `RefCell` for mutating one field while the rest of a value stays immutable. [RFC 0008](0008-constants.md) forbids mutable globals and names `Arc<Mutex<T>>` as the replacement. A construct the language mandates should be easy to reach.
+**Ownership escape hatches.** `Box`, `Rc`, `Arc`, `Cell`, `RefCell`, `Mutex`, and `RwLock`. Other RFCs name these as the answer to a problem the language creates. A type that contains itself has no finite size unless a `Box` stands in between, and `Box<dyn Trait>` is how one owner holds a value of any type that satisfies a trait ([RFC 0004](0004-traits.md)). [RFC 0001](0001-ownership-and-borrowing.md) names `Rc` and `Arc` for ownership that is not tree-shaped. [RFC 0002](0002-mutability.md) names `Cell` and `RefCell` for mutating one field while the rest of a value stays immutable. [RFC 0008](0008-constants.md) forbids mutable globals and names `Arc<Mutex<T>>` as the replacement. A construct the language mandates should be easy to reach.
 
 **Concurrency.** `channel`, `Sender`, `Receiver`, `spawn_blocking`, and `TaskPanic`. `spawn` and `select` are keywords, and the types they produce and consume must be reachable without ceremony ([RFC 0017](0017-tasks-and-channels.md), [RFC 0019](0019-blocking-calls.md)). `TaskPanic` arrives in the `Err` arm of `handle.join()` without the caller ever naming it.
 
@@ -41,7 +41,7 @@ The complete prelude:
 | Desugaring targets | `Option`, `Some`, `None`, `Result`, `Ok`, `Err` |
 | Traits the compiler resolves | `From`, `Into`, `Display`, `Clone`, `Copy`, `Drop`, `Eq`, `Ord`, `Hash`, `Default`, `Add`, `Sub`, `Mul`, `Div`, `Rem`, `Neg`, `Index`, `Iter`, `Call`, `Numeric` |
 | Collections | `Vec`, `Map`, `Set`, `StringBuf` |
-| Ownership escape hatches | `Rc`, `Arc`, `Cell`, `RefCell`, `Mutex`, `RwLock` |
+| Ownership escape hatches | `Box`, `Rc`, `Arc`, `Cell`, `RefCell`, `Mutex`, `RwLock` |
 | Concurrency | `channel`, `Sender`, `Receiver`, `spawn_blocking`, `TaskPanic` |
 | Free functions | `print`, `panic` |
 
@@ -76,7 +76,7 @@ The chosen prelude costs more namespace than the minimal one. In exchange, the i
 
 ## Prior art
 
-Rust's prelude has the same general shape: a small set of ambient names covering what operators and desugaring depend on. It leaves out `Rc`, `Arc`, `Mutex`, and `RefCell`, which Rust programs bring in with selective `use` once per file.
+Rust's prelude has the same general shape: a small set of ambient names covering what operators and desugaring depend on. It leaves out `Rc`, `Arc`, `Mutex`, and `RefCell`, which Rust programs bring in with selective `use` once per file. `Box` is in both.
 
 ## Unresolved questions
 
@@ -88,4 +88,5 @@ As the standard library grows, new names may be proposed for the prelude. Each i
 
 ## Changes
 
+- 2026-12-30, [pacolang/paco#272](https://github.com/pacolang/paco/issues/272): `Box` joins the ownership types of the prelude.
 - 2026-12-30, [pacolang/paco#381](https://github.com/pacolang/paco/issues/381): adds `Default`, which `#[derive(Default)]` names.
