@@ -88,6 +88,8 @@ SliceExpr = "[" [ ExprList ] "]"      (* [1, 2, 3]   [] *)
 
 Slicing a range yields a view: `&buf[a..b]` has type `&[]T`, and `&mut buf[a..b]` has type `&mut []T`.
 
+A `&mut []T` changes elements and never replaces the buffer. A view may cover only a part of an allocation, so it has no owner to give another buffer to. Assigning through it, `*r = other` with `r: &mut []T`, is an error, and so is calling a generic function that assigns through a `&mut T` when `T` is itself a slice type such as `[]i64`. The owner can still be assigned.
+
 `&[]T` is represented as a fat pointer: a data pointer and a length. The compiler collapses what would otherwise be a pointer to a pointer, so indexing through a borrowed view costs one indirection, not two.
 
 `[]T` is not `Copy`. It owns a heap buffer and moves on assignment, like `Vec<T>` and `string`. Arrays are `Copy` when their element type is.
