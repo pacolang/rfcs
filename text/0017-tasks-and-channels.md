@@ -91,7 +91,7 @@ for n in fibonacci().take(10) {
 }
 ```
 
-An `iter fn` runs no concurrency, allocates nothing, and does not involve the scheduler. `iter` is a synchronous sequence you pull; `spawn` and a channel are concurrent work the runtime schedules.
+An `iter fn` runs no concurrency and does not involve the scheduler. It makes one small allocation, for what its body keeps between two pulls. `iter` is a synchronous sequence you pull; `spawn` and a channel are concurrent work the runtime schedules.
 
 ## Reference-level explanation
 
@@ -140,7 +140,11 @@ The channels and values of all arms are evaluated once, from top to bottom, befo
 
 `iter fn` declares a generator. `yield expr` is valid only inside an `iter fn` body. Calling an `iter fn` returns an iterator; each pull resumes the body until the next `yield`, whose value it returns, and the iterator ends when the body returns.
 
-An `iter fn` compiles to a synchronous state machine driven by the caller, with no scheduler, channel or allocation. `iter` does not combine with `unsafe`, `extern` or `comptime`. Restricting `yield` to `iter fn` keeps a locally pulled sequence and concurrently scheduled work syntactically distinct.
+An `iter fn` compiles to a synchronous state machine driven by the caller, with no scheduler, channel or stack of its own. The generator is one heap block that holds the arguments and the locals its body needs after a `yield`. The allocation gives the generator a type that can be named, stored in a field and returned, and lets the body borrow its own locals across a `yield`, because the block does not move when the generator does.
+
+The compiler picks the type from the body. `Generator<T>` yields values, or borrows of things outside the generator, and is an iterator. `LendingGenerator<T>` yields borrows of its own locals, or of something it was given by `&mut`; it is driven only by `for` and `next`, because each item must be gone before the next pull.
+
+`iter` does not combine with `unsafe`, `extern` or `comptime`. Restricting `yield` to `iter fn` keeps a locally pulled sequence and concurrently scheduled work syntactically distinct.
 
 ## Drawbacks
 
@@ -176,3 +180,4 @@ Scheduler tuning such as work stealing and worker-pool sizing is not observable 
 
 - 2026-12-30, [pacolang/paco#298](https://github.com/pacolang/paco/issues/298): `select` picks at random among the arms that are ready instead of the first, an arm binds the `Result` of its operation, and `send` arms and their ownership are described.
 - 2026-12-30, [pacolang/paco#276](https://github.com/pacolang/paco/issues/276): a task's stack has a fixed size that `PACO_TASK_STACK` sets, where it was said to grow on demand, and overflowing it ends the process.
+- 2026-12-30, [pacolang/paco#309](https://github.com/pacolang/paco/issues/309): a generator makes one allocation, sized to what it keeps, and one that lends its own state is a `LendingGenerator<T>`.
