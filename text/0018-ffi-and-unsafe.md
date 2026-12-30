@@ -134,7 +134,13 @@ Without an attribute, Paco makes no promise about a struct's field order or padd
 
 A `#[repr(C)]` struct may contain numeric primitives, `bool`, raw pointers, C function pointers, fixed-size arrays `[T; N]` and other `#[repr(C)]` structs. It may appear in `extern "C"` signatures by value and behind a pointer, following the platform C calling convention. A struct without `#[repr(C)]`, or a type with no C equivalent (`string`, `Vec`, `Rc`, enums with data), in an `extern` signature is a compile error.
 
-`size_of<T>()` and `align_of<T>()` return the size and alignment of any sized type, for allocation and copy sizes passed to C.
+`#[repr(align(N))]` on a struct or enum raises its alignment to `N`, a power of two between 1 and 4096 written as a literal, and rounds its size up to a multiple of it. It never lowers an alignment. Every place that holds the value honours it: locals, parameters, `Box`, `Rc`, `Arc`, `Vec`, `[]T`, cells and closure environments. GPU uniform blocks, vector loads and cache lines need it.
+
+`#[repr(packed)]` on a struct gives every field, and the struct, alignment 1, with the fields in declaration order, as file formats and wire protocols need. Both combine with `C`. `packed` contradicts `align(N)`, on the struct itself and on a type one of its fields holds, and is a compile error with it. A packed struct has no `drop` method, for the reason a `#[repr(C)]` one has none.
+
+A field of a packed struct can be read and assigned by value, which compiles to an unaligned access. Borrowing one whose type has an alignment above 1 is a compile error, whichever way the program does it: `&h.len`, a method that takes `&self`, a `for` over `&h.items`, a pattern. The program copies the field into a local. Rust reached the same rule after years of a warning, because a borrow says nothing about where it came from.
+
+`size_of<T>()` and `align_of<T>()` return the size and alignment of any sized type, for allocation and copy sizes passed to C, and `offset_of<T>(field)` where the struct `T` keeps `field`. The three are prelude functions that return `i64`, are known at compile time and may appear in a `const`. The argument of `offset_of` is the bare name of a field, so no function may take that name.
 
 ### Interop boundary
 
@@ -178,3 +184,7 @@ Rust's `unsafe` blocks, `extern` blocks, raw pointers, `#[repr(C)]` and `#[link]
 ## Future possibilities
 
 Compiling Paco itself to GPU device code (PTX, SPIR-V), rather than only calling existing kernels through the C ABI, would let kernels be written in Paco. It needs a second code generation target, an address-space-aware memory model and a device launch mechanism, and would be the subject of its own RFC.
+
+## Changes
+
+- 2026-12-30, [pacolang/paco#279](https://github.com/pacolang/paco/issues/279): adds `#[repr(align(N))]`, `#[repr(packed)]` and `offset_of`, and makes the three layout functions part of the prelude.
