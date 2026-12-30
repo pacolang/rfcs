@@ -44,6 +44,8 @@ Arrays are the exception. `[1, 2, 3]` and `[0; 64]` are literals because an arra
 
 `Vec::new()`, `Map::new()`, `Set::new()`, `StringBuf::new()`, and `Rc::new(value)` are ordinary associated functions: functions with no receiver, declared inside the type's own block ([RFC 0003](0003-methods.md)).
 
+Reading a collection hands out borrows, so no lookup hides a copy. `Vec::get`, `first` and `last` and `Map::get` return an `Option` of a shared borrow, `get_mut` returns an `Option` of an exclusive one, and `v[i]` is a place that is borrowed with `&v[i]` or copied with `v[i].clone()`. `pop` and `remove` move the element out to the caller. `for x in &c` walks shared borrows, `for x in &mut c` exclusive ones, and `for x in c` consumes the collection and moves each element out ([RFC 0001](0001-ownership-and-borrowing.md)).
+
 The grammar has no production for a collection literal. The only bracketed literal is the array literal. The standard library's collections follow the same rule as user-defined types, with no compiler exception for any of them.
 
 ## Drawbacks
