@@ -215,6 +215,7 @@ A qualified block is written in the module of the type or of the trait. Two bloc
 - `string` satisfies `Eq`, `Ord`, `Clone` and `Display`.
 - `string` also satisfies `Add`.
 - Every integer type, `bool`, `char` and `string` satisfy `Hash`. Floats do not.
+- A tuple satisfies `Eq` when each of its elements does, and `Hash` when each of them does. Tuples compare element by element, left to right, stopping at the first difference.
 
 ### Reference types
 
@@ -310,3 +311,4 @@ Go interfaces are satisfied structurally, without a declaration, and checked sta
 ## Changes
 
 - 2026-12-30, [pacolang/paco#274](https://github.com/pacolang/paco/issues/274): traits with type parameters and marker traits are satisfied by a qualified block; only methods from the type's own module count; adds `IndexMut`, associated type bindings in bounds and the table of traits a reference satisfies.
+- 2026-12-30, [pacolang/paco#388](https://github.com/pacolang/paco/issues/388): a tuple satisfies `Eq` and `Hash` when its elements do.
