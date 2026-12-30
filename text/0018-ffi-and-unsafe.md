@@ -133,7 +133,7 @@ A panic inside a Paco function called from C aborts the process with the panic m
 
 Without an attribute, Paco makes no promise about a struct's field order or padding and may reorder fields for packing. `#[repr(C)]` gives a struct exactly the target's C layout: size, alignment, field offsets and padding.
 
-A `#[repr(C)]` struct may contain numeric primitives, `bool`, raw pointers, C function pointers, fixed-size arrays `[T; N]` and other `#[repr(C)]` structs. It may appear in `extern "C"` signatures by value and behind a pointer, following the platform C calling convention. A struct without `#[repr(C)]`, or a type with no C equivalent (`string`, `Vec`, `Rc`, enums with data), in an `extern` signature is a compile error.
+A `#[repr(C)]` struct may contain numeric primitives, `bool`, raw pointers, C function pointers, fixed-size arrays `[T; N]` and other `#[repr(C)]` structs. It may appear in `extern "C"` signatures by value and behind a pointer, following the platform C calling convention: System V x86-64, AAPCS64 or Windows x64. By value, it has at least one field and no `packed` or `align(N)`, because C compilers disagree on how to pass those. The same holds for a union. A struct without `#[repr(C)]`, or a type with no C equivalent (`string`, `Vec`, `Rc`, enums with data), in an `extern` signature is a compile error.
 
 `#[repr(align(N))]` on a struct or enum raises its alignment to `N`, a power of two between 1 and 4096 written as a literal, and rounds its size up to a multiple of it. It never lowers an alignment. Every place that holds the value honours it: locals, parameters, `Box`, `Rc`, `Arc`, `Vec`, `[]T`, cells and closure environments. GPU uniform blocks, vector loads and cache lines need it.
 
@@ -192,3 +192,4 @@ Compiling Paco itself to GPU device code (PTX, SPIR-V), rather than only calling
 
 - 2026-12-30, [pacolang/paco#279](https://github.com/pacolang/paco/issues/279): adds `#[repr(align(N))]`, `#[repr(packed)]` and `offset_of`, and makes the three layout functions part of the prelude.
 - 2026-12-30, [pacolang/paco#296](https://github.com/pacolang/paco/issues/296): adds `union`, and reading one of its fields to the operations that need `unsafe`.
+- 2026-12-30, [pacolang/paco#308](https://github.com/pacolang/paco/issues/308): names the three calling conventions, and which structs and unions may cross by value.
