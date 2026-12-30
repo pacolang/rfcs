@@ -200,7 +200,7 @@ Scheduler tuning such as work stealing and worker-pool sizing is not observable 
 
 ## Changes
 
-- 2026-12-30, [pacolang/paco#309](https://github.com/pacolang/paco/issues/309): a generator makes one allocation, sized to what it keeps, and one that lends its own state is a `LendingGenerator<T>`.
-- 2026-12-30, [pacolang/paco#277](https://github.com/pacolang/paco/issues/277): `scope`, limits, deadlines and cancellation; the program waits for its tasks; `join` takes the handle; a channel holds at least one value.
 - 2026-12-30, [pacolang/paco#298](https://github.com/pacolang/paco/issues/298): `select` picks at random among the arms that are ready instead of the first, an arm binds the `Result` of its operation, and `send` arms and their ownership are described.
 - 2026-12-30, [pacolang/paco#276](https://github.com/pacolang/paco/issues/276): a task's stack has a fixed size that `PACO_TASK_STACK` sets, where it was said to grow on demand, and overflowing it ends the process.
+- 2026-12-30, [pacolang/paco#309](https://github.com/pacolang/paco/issues/309): a generator makes one allocation, sized to what it keeps, and one that lends its own state is a `LendingGenerator<T>`.
+- 2026-12-30, [pacolang/paco#277](https://github.com/pacolang/paco/issues/277): `scope`, limits, deadlines and cancellation; the program waits for its tasks; `join` takes the handle; a channel holds at least one value.
