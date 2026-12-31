@@ -44,7 +44,7 @@ module = "example.com/me/myprogram"
 "example.com/team/json" = "v1.2.0"
 ```
 
-`paco get` reads `paco.mod`, fetches each dependency at its tag into a local package cache, and writes `paco.lock` recording the exact commit each tag resolved to. `paco build` and `paco run` then resolve every `use example.com/...` against those fetched sources. `paco mod tidy` compares the manifest against the `use` declarations in the project's source files and reports each dependency that is never used and each external `use` with no matching entry.
+`paco get` reads `paco.mod`, fetches each dependency at its tag into a local package cache, does the same with what the `paco.mod` of each dependency lists, and writes `paco.lock` recording the exact commit each tag resolved to. The project lists only the modules its own files import. `paco build` and `paco run` then resolve every `use example.com/...` against those fetched sources. `paco mod tidy` compares the manifest against the `use` declarations in the project's source files and reports each dependency that is never used, each one that only another dependency needs, and each external `use` with no matching entry.
 
 A dependency can also point at a local directory, for working on two modules side by side:
 
@@ -64,7 +64,7 @@ If the running compiler is outside a module's range, the build stops before comp
 
 ## Reference-level explanation
 
-**Identity.** A module is identified by a path of the form `domain/segment/...`. One repository holds exactly one module; the repository's URL is the module path, fetched over `https://<module path>`. A tag on that repository names a version of that module. Tags follow semantic versioning. A tag with a pre-release suffix, such as `v1.2.0-rc.1`, is a version like any other. A dependency names one exact tag and no version is ever chosen for the user, so a pre-release is used only by a `paco.mod` that names it.
+**Identity.** A module is identified by a path of the form `domain/segment/...`. One repository holds exactly one module; the repository's URL is the module path, fetched over `https://<module path>`. A tag on that repository names a version of that module. Tags follow semantic versioning. A tag with a pre-release suffix, such as `v1.2.0-rc.1`, is a version like any other, lower than the version it leads to. Only a tag that some `paco.mod` names is ever used, so a pre-release is used only when the project or one of its dependencies names it.
 
 **Manifest.** `paco.mod` is TOML with these fields:
 
@@ -72,14 +72,23 @@ If the running compiler is outside a module's range, the build stops before comp
 |---|---|---|
 | `module` | yes | This module's own path. |
 | `dependencies` | no | A table from module path to source: a tag string, or a table `{ path = "<dir>" }` for a local directory relative to this `paco.mod`. |
-| `ffi` | no | An array of keys of `dependencies`: the ones allowed to contain `extern` or `unsafe` ([RFC 0018](0018-ffi-and-unsafe.md)). An entry that is not such a key is malformed. |
+| `ffi` | no | An array of modules allowed to contain `extern` or `unsafe` ([RFC 0018](0018-ffi-and-unsafe.md)): keys of `dependencies`, or modules that a dependency needs. Any other entry is malformed. |
 | `paco` | no | A comma-separated list of version constraints (`>=`, `<=`, `<`, and so on) that the running core compiler version must all satisfy. |
 
 A malformed `paco.mod` is a compile error, never a silent fallback.
 
-**Resolution.** A `use` of a domain path resolves to the declared dependency whose path is the longest prefix of it. A `use` with no matching dependency is an error that names the missing entry.
+**Version selection.** A program has one version of each module. `paco get` starts from the project's `paco.mod` and follows the `paco.mod` of every module it leads to:
 
-**Lock file.** `paco get` writes `paco.lock`, an array of `[[package]]` entries, each with the dependency's `path`, the `tag` it was declared with, and the `commit` it resolved to. On later runs, a dependency whose declared tag still matches its lock entry is checked out at the locked commit, not at whatever the tag points to now. Changing the tag in `paco.mod` triggers a fresh resolution for that dependency. Local `path` dependencies are not fetched, cached, or locked.
+1. Two tags are compatible when they have the same major version, or the same minor version while the major is 0. A tag that is not a semantic version is compatible only with itself.
+2. Of the compatible tags asked for, the highest is used. A newer tag that no `paco.mod` asks for is not, so the same files give the same versions on any day.
+3. Two incompatible tags of one module are an error that names both tags and the modules that lead to each. An error leaves `paco.lock` as it was.
+4. A tag in the project's own `paco.mod` is raised when a dependency asks for a higher compatible one, and `paco get` says so.
+5. `branch`, `rev` and `path` count only in the project's own `paco.mod`, where they replace every other request for that module. In a dependency's `paco.mod` they are an error, because they do not identify a version, unless the project lists the module itself.
+6. Modules may depend on each other in a cycle.
+
+**Resolution.** A `use` of a domain path resolves to the declared dependency whose path is the longest prefix of it. A `use` with no matching dependency is an error that names the missing entry. In the project's own files, only its own `dependencies` count, even when another dependency brings the module in.
+
+**Lock file.** `paco get` writes `paco.lock`, an array of `[[package]]` entries, one for each module of the program, each with its `path`, the `tag` that was selected, and the `commit` it resolved to. When the project's own `paco.mod` has a lower tag than the selected one, the entry records it as `requested`. On later runs, a dependency whose declared tag still matches its lock entry is checked out at the locked commit, not at whatever the tag points to now. Changing the tag in `paco.mod` triggers a fresh resolution for that dependency. Local `path` dependencies are not fetched, cached, or locked.
 
 **Package cache.** Fetched dependencies live in a shared cache, `$PACO_PKG_CACHE`, else `~/.paco/pkg`, one directory per module path and tag. Concurrent `paco get` runs sharing the cache do not corrupt it.
 
@@ -101,13 +110,15 @@ A central registry gives short names and a single authority to resolve them. It 
 
 Resolving a tag at every build is simpler than a lock file, but a force-moved tag would then silently change the code a program builds against. Locking the commit makes a build reproducible from `paco.mod` plus `paco.lock`.
 
+Using the newest published version that fits, as Cargo does, gives a project fixes sooner, but the versions it gets depend on the day `paco get` runs. Making a project list everything its dependencies need was the first design. A library could then not start using another one without breaking every project that uses it.
+
 Allowing several modules per repository, each versioned separately, would let related modules share one repository. Tags are per repository, so this would need per-directory version markers that git does not provide. One module per repository keeps a tag's meaning unambiguous.
 
 Leaving compatibility with the compiler to documentation was considered. A declared `paco` range lets the toolchain report an incompatible library before compilation produces confusing type errors inside it.
 
 ## Prior art
 
-Go modules identify dependencies by source-control URL and version tag, with `go get` and `go mod tidy` as the fetch and reconcile commands, and a module cache under the user's home directory. Cargo's `Cargo.lock` and npm's `package-lock.json` record exact resolved versions for reproducible builds. crates.io and npm are the central-registry model.
+Go modules identify dependencies by source-control URL and version tag, with `go get` and `go mod tidy` as the fetch and reconcile commands, a module cache under the user's home directory, and the highest requested version as the one that is used. Cargo's `Cargo.lock` and npm's `package-lock.json` record exact resolved versions for reproducible builds. crates.io and npm are the central-registry model.
 
 ## Unresolved questions
 
@@ -121,5 +132,6 @@ A mirror or caching proxy could protect builds against an upstream repository di
 
 ## Changes
 
+- 2026-12-31, [pacolang/paco#635](https://github.com/pacolang/paco/issues/635): `paco get` follows the dependencies of dependencies and selects one version of each module.
 - 2026-12-30, [pacolang/paco#455](https://github.com/pacolang/paco/issues/455): says what a pre-release suffix means in the tag of a dependency and in a `paco` range.
 - 2026-12-30, [pacolang/paco#367](https://github.com/pacolang/paco/issues/367): adds the `ffi` field, the dependencies a project trusts to run native code.
