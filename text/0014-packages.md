@@ -90,7 +90,7 @@ A malformed `paco.mod` is a compile error, never a silent fallback.
 
 **Lock file.** `paco get` writes `paco.lock`, an array of `[[package]]` entries, one for each module of the program, each with its `path`, the `tag` that was selected, and the `commit` it resolved to. When the project's own `paco.mod` has a lower tag than the selected one, the entry records it as `requested`. On later runs, a dependency whose declared tag still matches its lock entry is checked out at the locked commit, not at whatever the tag points to now. Changing the tag in `paco.mod` triggers a fresh resolution for that dependency. Local `path` dependencies are not fetched, cached, or locked.
 
-**Package cache.** Fetched dependencies live in a shared cache, `$PACO_PKG_CACHE`, else `~/.paco/pkg`, one directory per module path and tag. Concurrent `paco get` runs sharing the cache do not corrupt it.
+**Package cache.** Fetched dependencies live in a shared cache, `$PACO_PKG_CACHE`, else `~/.paco/pkg`, one directory per module path and commit, so two projects can use two commits of the same tag or branch. When `paco.lock` has the commit, `paco get` uses that directory and only needs the network if it is missing. When it doesn't, `paco get` asks the repository which commit the tag or branch points to. `paco build`, `paco run` and `paco check` look only at the directory of the locked commit. Concurrent `paco get` runs sharing the cache do not corrupt it.
 
 **Compiler version range.** Before compiling, the compiler checks the root module's `paco` range and the `paco` range of every fetched dependency against its own version. A range compares only `major.minor.patch`: its constraints have no pre-release suffix, and a pre-release of the compiler counts as the version it leads to, so `0.1.0-beta.1` satisfies `>=0.1.0`. Any mismatch is an error.
 
@@ -132,6 +132,7 @@ A mirror or caching proxy could protect builds against an upstream repository di
 
 ## Changes
 
+- 2026-12-31, [pacolang/paco#719](https://github.com/pacolang/paco/issues/719): the package cache has one directory per commit, where it had one per tag.
 - 2026-12-31, [pacolang/paco#635](https://github.com/pacolang/paco/issues/635): `paco get` follows the dependencies of dependencies and selects one version of each module.
 - 2026-12-30, [pacolang/paco#455](https://github.com/pacolang/paco/issues/455): says what a pre-release suffix means in the tag of a dependency and in a `paco` range.
 - 2026-12-30, [pacolang/paco#367](https://github.com/pacolang/paco/issues/367): adds the `ffi` field, the dependencies a project trusts to run native code.
