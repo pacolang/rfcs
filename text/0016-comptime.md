@@ -8,7 +8,7 @@
 
 ## Summary
 
-`comptime` is Paco's only metaprogramming mechanism. A `comptime` block or `comptime fn` runs ordinary Paco code during compilation, with access to type information, and can generate code. Generated code is type-checked exactly like hand-written code. `#[derive(...)]` is a `comptime` generator applied to a type. Compile-time execution is sandboxed: no I/O, no FFI, no tasks, no clock, and a bounded number of steps. A value computed at compile time is the same value compiled code computes for the same expression. Paco has no syntax macros. Attributes are written `#[name]` or `#[name(args)]`.
+`comptime` is Paco's only metaprogramming mechanism. A `comptime` block or `comptime fn` runs ordinary Paco code during compilation, with access to type information, and can generate code. Generated code is type-checked exactly like hand-written code. `#[derive(...)]` is a `comptime` generator applied to a type. Compile-time execution is sandboxed: no I/O, no FFI, no tasks, no clock, and a bounded number of steps. A value computed at compile time is the same value compiled code computes for the same expression, unless it depends on the iteration order of a `Map` or a `Set`. Paco has no syntax macros. Attributes are written `#[name]` or `#[name(args)]`.
 
 ## Motivation
 
@@ -53,7 +53,7 @@ fn main() {
 
 If a generator produces code that does not type-check, the error is reported like any other type error in the program.
 
-`comptime` code cannot read files, call foreign functions, spawn tasks, or read the clock. It computes exactly what the same code computes at run time, so a constant folded at compile time never differs from the value the program would compute.
+`comptime` code cannot read files, call foreign functions, spawn tasks, or read the clock. It computes exactly what the same code computes at run time, so a constant folded at compile time never differs from the value the program would compute. The one exception is a value that depends on the iteration order of a `Map` or a `Set`, which is unspecified.
 
 There are no syntax macros. Code that needs to embed a domain-specific language, or to capture the source text of an expression, uses a library parser or an external code generator run before `paco build`.
 
@@ -109,11 +109,12 @@ match n {
 
 Execution is bounded by a step budget. Exceeding it is a compile error.
 
-**Value agreement.** A value computed at compile time is the value compiled code computes for the same expression:
+**Value agreement.** A value computed at compile time is the value compiled code computes for the same expression, with one exception, the last of these rules:
 
 - Integer arithmetic follows the debug-profile overflow rule ([RFC 0006](0006-integer-overflow.md)); an overflow during compile-time evaluation is a compile error.
 - Float arithmetic produces the same results, and floats print the same digits ([RFC 0007](0007-floating-point-types.md)).
 - Numeric conversions and formatting produce the same results.
+- A hash is the same for the same seed. `Map` and `Set` are the exception: compiled code hashes their keys with a seed that the process chooses when it starts, and compile-time evaluation with a fixed one, so that a build gives the same result each time. Their iteration order is unspecified, and a value that depends on it may differ between the two.
 
 Compile-time evaluation behaves the same under `paco run`, `paco build` and `paco build --release`.
 
@@ -130,7 +131,7 @@ Adding a syntax-level mechanism requires a new RFC based on concrete cases `comp
 
 ## Drawbacks
 
-The compiler must contain an evaluator for the subset of Paco that `comptime` accepts, and that evaluator must agree with compiled code. Any divergence is a bug that value agreement forbids, and it needs dedicated testing.
+The compiler must contain an evaluator for the subset of Paco that `comptime` accepts, and that evaluator must agree with compiled code. Any divergence that value agreement forbids is a bug, and it needs dedicated testing.
 
 Without syntax macros, some patterns have no in-language solution: rich assertion messages showing source text, and embedded DSLs checked at build time. They need a library or an external generator.
 
@@ -146,7 +147,7 @@ Procedural macros over token streams require the compiler to expose a stable tok
 
 A single mechanism operating on typed constructs keeps one model to teach, format and diagnose. Declining syntax macros is also reversible: they can be added by a later RFC, whereas a macro system that proves unworkable is hard to remove once code depends on it.
 
-An unrestricted compile-time environment would allow reading files and calling foreign code during the build. The sandbox keeps builds reproducible and keeps compile-time results equal to run-time results.
+An unrestricted compile-time environment would allow reading files and calling foreign code during the build. The sandbox keeps builds reproducible and keeps compile-time results equal to run-time results wherever value agreement asks for it.
 
 ## Prior art
 
@@ -165,3 +166,4 @@ A syntax-level mechanism could be proposed in a new RFC if practical cases accum
 ## Changes
 
 - 2026-12-30, [pacolang/paco#310](https://github.com/pacolang/paco/issues/310): says where `#[allow]` goes and what it takes.
+- 2027-01-01, [pacolang/paco#714](https://github.com/pacolang/paco/issues/714): says how value agreement holds for hashes, and that the iteration order of `Map` and `Set` is outside it.
